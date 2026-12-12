@@ -1,0 +1,10 @@
+name = "shimer-smith-2000-assortative-search"
+version = "0.1.0"
+defaultTargets = ["ShimerSmithAssortativeSearch"]
+
+[[require]]
+name = "mathlib"
+scope = "leanprover-community"
+
+[[lean_lib]]
+name = "ShimerSmithAssortativeSearch"
