@@ -438,10 +438,10 @@ theorem cross_ineq_of_logSupermodularOn {f f_x f_y f_xy : ℝ → ℝ → ℝ}
       have hle := hmono y hyB s hsB (le_of_lt hsy)
       exact div_nonneg (sub_nonneg.mpr hle) (sub_pos.mpr hsy).le
     have hlim : Tendsto (fun s => (f_x x s / f x s - f_x x y / f x y) / (s - y))
-        (𝓝[>] y) (𝓝 ((f_xy x y * f x y - f_x x y * f_y x y) / (f x y) ^ 2)) := by
-      simpa only [slope_def_field] using
-        (hasDerivAt_iff_tendsto_slope.mp hq).mono_left
-          (nhdsWithin_mono y (show Set.Ioi y ⊆ {y}ᶜ from fun _ h => ne_of_gt h))
+        (𝓝[>] y) (𝓝 ((f_xy x y * f x y - f_x x y * f_y x y) / (f x y) ^ 2)) :=
+      ((hasDerivAt_iff_tendsto_slope.mp hq).mono_left
+        (nhdsWithin_mono y (show Set.Ioi y ⊆ {y}ᶜ from fun _ h => ne_of_gt h))).congr
+          (fun s => slope_def_field (fun s => f_x x s / f x s) y s)
     exact ge_of_tendsto hlim hnonneg
   have hf2_pos : 0 < (f x y) ^ 2 := sq_pos_of_pos (hf_pos x hxA y hyB)
   rw [le_div_iff₀ hf2_pos, zero_mul] at hderiv_nonneg
@@ -501,10 +501,10 @@ theorem cross_ineq_of_logSubmodularOn {f f_x f_y f_xy : ℝ → ℝ → ℝ}
       have hle := hanti y hyB s hsB (le_of_lt hsy)
       exact div_nonpos_of_nonpos_of_nonneg (sub_nonpos.mpr hle) (sub_pos.mpr hsy).le
     have hlim : Tendsto (fun s => (f_x x s / f x s - f_x x y / f x y) / (s - y))
-        (𝓝[>] y) (𝓝 ((f_xy x y * f x y - f_x x y * f_y x y) / (f x y) ^ 2)) := by
-      simpa only [slope_def_field] using
-        (hasDerivAt_iff_tendsto_slope.mp hq).mono_left
-          (nhdsWithin_mono y (show Set.Ioi y ⊆ {y}ᶜ from fun _ h => ne_of_gt h))
+        (𝓝[>] y) (𝓝 ((f_xy x y * f x y - f_x x y * f_y x y) / (f x y) ^ 2)) :=
+      ((hasDerivAt_iff_tendsto_slope.mp hq).mono_left
+        (nhdsWithin_mono y (show Set.Ioi y ⊆ {y}ᶜ from fun _ h => ne_of_gt h))).congr
+          (fun s => slope_def_field (fun s => f_x x s / f x s) y s)
     exact le_of_tendsto hlim hnonpos
   have hf2_pos : 0 < (f x y) ^ 2 := sq_pos_of_pos (hf_pos x hxA y hyB)
   rw [div_le_iff₀ hf2_pos, zero_mul] at hderiv_nonpos

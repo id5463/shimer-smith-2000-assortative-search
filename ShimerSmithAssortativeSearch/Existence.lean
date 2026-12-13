@@ -6,7 +6,7 @@ import ShimerSmithAssortativeSearch.Basic
 import Mathlib.Analysis.Convex.SpecificFunctions.Basic
 import Mathlib.Analysis.Normed.Lp.lpSpace
 import Mathlib.Analysis.SpecialFunctions.Log.Deriv
-import Mathlib.Data.Real.Sqrt
+import Mathlib.Analysis.Real.Sqrt
 import Mathlib.MeasureTheory.Integral.Bochner.ContinuousLinearMap
 import Mathlib.MeasureTheory.Integral.Bochner.SumMeasure
 import Mathlib.MeasureTheory.Integral.Prod
@@ -17,30 +17,18 @@ import Mathlib.Topology.Order.IntermediateValue
 /-!
 # Shimer & Smith (2000): Existence and Uniqueness of Search Equilibrium
 
-This module formalizes Lemmas 1, 2, and 3 and coupled equilibrium existence for
-Shimer & Smith (2000):
+This module formalizes Lemma 1 (existence, uniqueness, and regularity of the Bellman value
+function `W_μ`) for Shimer & Smith (2000):
 * **Lemma 1 (`bellman_value_exists_unique`)**: For any finite measure `μ` on a compact type
   interval `[lo, hi]` and continuous production `f`, the implicit Bellman resolvent operator
   `Φ` is an unconditional strict contraction with Lipschitz constant
   `K = (κ * μ([lo, hi])) / (r + κ * μ([lo, hi])) < 1`. This yields existence, uniqueness among
   bounded measurable value functions, nonnegativity, upper bound, monotonicity, and explicit
   Lipschitz continuity of `W_μ`.
-* **Lemma 2 (`steady_state_unmatched_exists_unique`)**: For any symmetric measurable matching
-  set `M`, `σ`-finite measure `ν`, and nonnegative integrable population density `ℓ`, the
-  steady-state flow-balance operator is an unconditional strict Banach contraction in the
-  transformed space `w = log (u / ℓ)` with constant `α * L / (δ + α * L) < 1`, yielding a unique
-  nonnegative steady-state unmatched distribution `u_M`.
-* **Lemma 3 & Coupled Equilibrium Existence**:
-  - `steady_state_equilibrium_exists`: Coupled fixed-point existence on `[lo, hi]` under a
-    moving-boundary contraction condition (Banach contraction on `w ↦ T_{M(W_w)}(w)`).
-  - `steady_state_equilibrium_exists_full_matching`: Coupled equilibrium with full participation
-    `M = [lo, hi]^2` when search frictions keep surplus nonnegative everywhere.
-  - `steady_state_equilibrium_exists_two_type_selective`: Unconditional explicit selective
-    diagonal equilibrium (`M = {(0,0), (1,1)}`) for arbitrary search parameters `r, α, δ > 0`.
 -/
 
 open MeasureTheory Set Filter
-open scoped Topology NNReal
+open scoped Topology NNReal BoundedContinuousFunction
 
 namespace ShimerSmithAssortativeSearch
 
@@ -136,7 +124,7 @@ theorem setIntegral_matchingSection_surplus_eq_max {f : ℝ → ℝ → ℝ} {W 
   have h1 :
       ∫ y in matchingSection (matchingSet f W) x ∩ D, surplus f W x y ∂μ =
         ∫ y in D, (matchingSection (matchingSet f W) x ∩ D).indicator (surplus f W x) y ∂μ := by
-    rw [setIntegral_indicator hM, Set.inter_assoc, Set.inter_self, Set.inter_comm]
+    rw [setIntegral_indicator hM, Set.inter_comm D, Set.inter_assoc, Set.inter_self]
   have hind :
       ∀ y ∈ D, (matchingSection (matchingSet f W) x ∩ D).indicator (surplus f W x) y =
         max (f x y - W y - W x) 0 := by
@@ -157,6 +145,19 @@ theorem setIntegral_matchingSection_surplus_eq_max {f : ℝ → ℝ → ℝ} {W 
   rw [h1]
   exact setIntegral_congr_fun hD hind
 
+private theorem measure_ne_top_of_finite_restrict {μ : Measure ℝ} {D : Set ℝ}
+    [IsFiniteMeasure (μ.restrict D)] : μ D ≠ ⊤ := by
+  simpa [Measure.restrict_apply_univ] using (measure_lt_top (μ.restrict D) univ).ne
+
+theorem continuousOn_Icc_integrableOn {μ : Measure ℝ} {lo hi : ℝ}
+    [IsFiniteMeasure (μ.restrict (Set.Icc lo hi))] {g : ℝ → ℝ}
+    (hg : ContinuousOn g (Set.Icc lo hi)) :
+    IntegrableOn g (Set.Icc lo hi) μ := by
+  obtain ⟨C, hC⟩ := isCompact_Icc.exists_bound_of_continuousOn hg
+  exact (integrableOn_const (C := C) (hs := measure_ne_top_of_finite_restrict)).mono'
+    (hg.aestronglyMeasurable measurableSet_Icc)
+    (ae_restrict_of_forall_mem measurableSet_Icc fun y hy => hC y hy)
+
 end AuxInequalities
 
 /-! ### Lemma 1: Bellman Value Function Existence, Uniqueness, and Properties -/
@@ -173,12 +174,13 @@ theorem integrableOn_max_sub {μ : Measure ℝ} {D : Set ℝ} [IsFiniteMeasure (
     {h : ℝ → ℝ} (hh : IntegrableOn h D μ) (z : ℝ) :
     IntegrableOn (fun y => max (h y - z) 0) D μ := by
   have hae : AEStronglyMeasurable (fun y => max (h y - z) 0) (μ.restrict D) :=
-    (hh.aestronglyMeasurable.sub aestronglyMeasurable_const).max aestronglyMeasurable_const
+    ((continuous_id.sub continuous_const).max continuous_const).comp_aestronglyMeasurable
+      hh.aestronglyMeasurable
   have hdom : IntegrableOn (fun y => |h y| + |z|) D μ :=
-    hh.abs.add (integrableOn_const (C := |z|) (hs := measure_lt_top (μ.restrict D) univ |>.ne))
+    hh.abs.add (integrableOn_const (C := |z|) (hs := measure_ne_top_of_finite_restrict))
   refine hdom.mono' hae (ae_of_all _ fun y => ?_)
   rw [Real.norm_eq_abs, abs_of_nonneg (le_max_right _ _)]
-  exact max_le (le_trans (abs_sub _ _) le_rfl) (by positivity)
+  exact max_le ((le_abs_self _).trans (abs_sub _ _)) (by positivity)
 
 theorem bellmanGap_zero_nonpos (p : SearchParams) (μ : Measure ℝ) (D : Set ℝ) (h : ℝ → ℝ) :
     bellmanGap p μ D h 0 ≤ 0 := by
@@ -192,11 +194,12 @@ theorem bellmanGap_upper_nonneg (p : SearchParams) (μ : Measure ℝ) (D : Set �
     [IsFiniteMeasure (μ.restrict D)] {h : ℝ → ℝ} (hh : IntegrableOn h D μ) :
     0 ≤ bellmanGap p μ D h ((p.kappa / p.r) * ∫ y in D, max (h y) 0 ∂μ) := by
   set B : ℝ := (p.kappa / p.r) * ∫ y in D, max (h y) 0 ∂μ
+  have h0 : IntegrableOn (fun y => max (h y) 0) D μ := by
+    simpa only [sub_zero] using integrableOn_max_sub hh 0
   have hint_le : ∫ y in D, max (h y - B) 0 ∂μ ≤ ∫ y in D, max (h y) 0 ∂μ := by
     have hB_nonneg : 0 ≤ B :=
       mul_nonneg (div_pos p.kappa_pos p.hr).le (integral_nonneg fun _ => le_max_right _ _)
-    refine integral_mono (integrableOn_max_sub hh B) ?_ (fun y => max_le_max (by linarith) le_rfl)
-    simpa only [sub_zero] using integrableOn_max_sub hh 0
+    exact integral_mono (integrableOn_max_sub hh B) h0 (fun y => max_le_max (by linarith) le_rfl)
   unfold bellmanGap
   have hrB : p.r * B = p.kappa * ∫ y in D, max (h y) 0 ∂μ := by
     simp only [B]; field_simp [p.hr.ne']
@@ -225,7 +228,7 @@ theorem bellmanGap_diff_bounds (p : SearchParams) (μ : Measure ℝ) (D : Set �
       ∫ y in D, (max (h y - z₁) 0 - max (h y - z₂) 0) ∂μ
           ≤ ∫ _ in D, (z₂ - z₁) ∂μ := by
             refine integral_mono (hint1.sub hint2)
-              (integrableOn_const (C := z₂ - z₁) (hs := measure_lt_top (μ.restrict D) univ |>.ne))
+              (integrableOn_const (C := z₂ - z₁) (hs := measure_ne_top_of_finite_restrict))
               (fun _ => (max_sub_antitone_bound hz).2)
       _ = μ.real D * (z₂ - z₁) := by
             rw [setIntegral_const, smul_eq_mul]
@@ -245,6 +248,8 @@ theorem bellmanGap_strictMono (p : SearchParams) (μ : Measure ℝ) (D : Set ℝ
 theorem bellmanGap_continuous (p : SearchParams) (μ : Measure ℝ) (D : Set ℝ)
     [IsFiniteMeasure (μ.restrict D)] {h : ℝ → ℝ} (hh : IntegrableOn h D μ) :
     Continuous (bellmanGap p μ D h) := by
+  have hr := p.hr
+  have hκ := p.kappa_pos
   let L : ℝ≥0 := ⟨p.r + p.kappa * μ.real D, by positivity⟩
   refine LipschitzWith.continuous (K := L) (LipschitzWith.of_dist_le_mul fun z₁ z₂ => ?_)
   rcases le_total z₁ z₂ with hz | hz
@@ -291,11 +296,15 @@ noncomputable def bellmanContractionCoeff (p : SearchParams) (μ : Measure ℝ) 
 theorem bellmanContractionCoeff_nonneg (p : SearchParams) (μ : Measure ℝ) (D : Set ℝ) :
     0 ≤ bellmanContractionCoeff p μ D := by
   unfold bellmanContractionCoeff
+  have hr := p.hr
+  have hκ := p.kappa_pos
   positivity
 
 theorem bellmanContractionCoeff_lt_one (p : SearchParams) (μ : Measure ℝ) (D : Set ℝ) :
     bellmanContractionCoeff p μ D < 1 := by
   unfold bellmanContractionCoeff
+  have hr := p.hr
+  have hκ := p.kappa_pos
   have hden : 0 < p.r + p.kappa * μ.real D := by positivity
   rw [div_lt_one hden]
   linarith [p.hr]
@@ -304,10 +313,14 @@ theorem bellmanContractionCoeff_mono {p : SearchParams} {μ₁ μ₂ : Measure �
     (hμ : μ₁.real D ≤ μ₂.real D) :
     bellmanContractionCoeff p μ₁ D ≤ bellmanContractionCoeff p μ₂ D := by
   unfold bellmanContractionCoeff
+  have hr := p.hr
+  have hκ := p.kappa_pos
   have hd1 : 0 < p.r + p.kappa * μ₁.real D := by positivity
   have hd2 : 0 < p.r + p.kappa * μ₂.real D := by positivity
   rw [div_le_div_iff₀ hd1 hd2]
-  nlinarith [p.hr, p.kappa_pos]
+  have hkr : 0 ≤ p.kappa * p.r * (μ₂.real D - μ₁.real D) :=
+    mul_nonneg (mul_pos hκ hr).le (sub_nonneg.mpr hμ)
+  linarith
 
 /-- **Resolvent Comparison Lemma**: If `bellmanGap h₁ z₁ = 0`, `bellmanGap h₂ z₂ = 0`, and
 `h₂ - h₁ ≤ C` (`0 ≤ C`) a.e. on `D`, then `z₂ - z₁ ≤ K * C` where
@@ -351,8 +364,8 @@ theorem bellmanGap_sub_le (p : SearchParams) (μ : Measure ℝ) (D : Set ℝ)
       ∫ y in D, (max (h₂ y - z₂) 0 - max (h₁ y - z₁) 0) ∂μ
           ≤ ∫ _ in D, (C - (z₂ - z₁)) ∂μ :=
             integral_mono_ae (hint2.sub hint1)
-              (integrableOn_const (C := C - (z₂ - z₁))
-                (hs := measure_lt_top (μ.restrict D) univ |>.ne)) hmax_sub
+              (integrableOn_const (C := C - (z₂ - z₁)) (hs := measure_ne_top_of_finite_restrict))
+              hmax_sub
       _ = μ.real D * (C - (z₂ - z₁)) := by rw [setIntegral_const, smul_eq_mul]
   have hr_sub :
       p.r * (z₂ - z₁) =
@@ -363,6 +376,8 @@ theorem bellmanGap_sub_le (p : SearchParams) (μ : Measure ℝ) (D : Set ℝ)
   have hmul :
       (p.r + p.kappa * μ.real D) * (z₂ - z₁) ≤ (p.kappa * μ.real D) * C := by
     nlinarith [p.kappa_pos]
+  have hr := p.hr
+  have hκ := p.kappa_pos
   have hden : 0 < p.r + p.kappa * μ.real D := by positivity
   unfold bellmanContractionCoeff
   rw [div_mul_eq_mul_div, le_div_iff₀ hden]
@@ -396,7 +411,7 @@ theorem integrableOn_bellman_rhs {lo hi : ℝ} (hlo : lo ≤ hi) {μ : Measure �
   have hfx : ContinuousOn (fun y => f x y) (Set.Icc lo hi) :=
     hf_cont.comp (continuousOn_const.prodMk continuousOn_id) (fun y hy => ⟨hx, hy⟩)
   have hW : Continuous (extendIcc hlo W) := continuous_extendIcc hlo W.continuous
-  exact (hfx.sub hW.continuousOn).integrableOn_Icc
+  exact continuousOn_Icc_integrableOn (hfx.sub hW.continuousOn)
 
 /-- Pointwise evaluation of the Bellman resolvent operator `Φ(W)` on `↥(Set.Icc lo hi)`. -/
 noncomputable def bellmanResolventFun (p : SearchParams) (μ : Measure ℝ) {lo hi : ℝ}
@@ -423,7 +438,7 @@ theorem bellmanResolventFun_continuous (p : SearchParams) (μ : Measure ℝ) {lo
   have hdist_f : ∀ y ∈ Set.Icc lo hi, |f x' y - f x y| < ε := by
     intro y hy
     have hprod : dist (x'.1, y) (x.1, y) < δ := by
-      simpa [Prod.dist_eq, max_eq_left dist_nonneg] using hx'
+      simpa [Prod.dist_eq, Subtype.dist_eq, max_eq_left dist_nonneg] using hx'
     exact hδ (x'.1, y) ⟨x'.2, hy⟩ (x.1, y) ⟨x.2, hy⟩ hprod
   have hC : 0 ≤ ε := hε.le
   have habs : ∀ᵐ y ∂(μ.restrict (Set.Icc lo hi)),
@@ -431,19 +446,19 @@ theorem bellmanResolventFun_continuous (p : SearchParams) (μ : Measure ℝ) {lo
     refine ae_restrict_of_forall_mem measurableSet_Icc fun y hy => ?_
     ring_nf
     exact (hdist_f y hy).le
-  have h1 := integrableOn_bellman_rhs hlo hf_cont W x'.2
-  have h2 := integrableOn_bellman_rhs hlo hf_cont W x.2
+  have h1 := integrableOn_bellman_rhs (μ := μ) hlo hf_cont W x'.2
+  have h2 := integrableOn_bellman_rhs (μ := μ) hlo hf_cont W x.2
   have hs1 := bellmanResolventScalar_spec p μ (Set.Icc lo hi) h1
   have hs2 := bellmanResolventScalar_spec p μ (Set.Icc lo hi) h2
   have hbound := bellmanGap_abs_sub_le p μ (Set.Icc lo hi) h1 h2 hC hs1.2 hs2.2 habs
-  have hK : bellmanContractionCoeff p μ (Set.Icc lo hi) ≤ 1 :=
-    (bellmanContractionCoeff_lt_one p μ (Set.Icc lo hi)).le
+  have hK : bellmanContractionCoeff p μ (Set.Icc lo hi) < 1 :=
+    bellmanContractionCoeff_lt_one p μ (Set.Icc lo hi)
   calc
     dist (bellmanResolventFun p μ hlo hf_cont W x') (bellmanResolventFun p μ hlo hf_cont W x)
         = |bellmanResolventScalar p μ (Set.Icc lo hi) _ h1 -
             bellmanResolventScalar p μ (Set.Icc lo hi) _ h2| := Real.dist_eq _ _
     _ ≤ bellmanContractionCoeff p μ (Set.Icc lo hi) * ε := hbound
-    _ ≤ 1 * ε := mul_le_mul_of_nonneg_right hK hC
+    _ < 1 * ε := mul_lt_mul_of_pos_right hK hε
     _ = ε := one_mul ε
 
 /-- The Bellman resolvent operator `Φ : (Icc lo hi →ᵇ ℝ) → (Icc lo hi →ᵇ ℝ)`. -/
@@ -466,10 +481,12 @@ theorem bellmanResolventOp_contractingWith (p : SearchParams) (μ : Measure ℝ)
       (bellmanResolventOp p μ hlo hf_cont) := by
   refine ⟨bellmanContractionCoeff_lt_one p μ (Set.Icc lo hi), ?_⟩
   refine LipschitzWith.of_dist_le_mul fun W₁ W₂ => ?_
+  change dist (bellmanResolventOp p μ hlo hf_cont W₁) (bellmanResolventOp p μ hlo hf_cont W₂) ≤
+    bellmanContractionCoeff p μ (Set.Icc lo hi) * dist W₁ W₂
   rw [BoundedContinuousFunction.dist_le (mul_nonneg (bellmanContractionCoeff_nonneg p μ _) dist_nonneg)]
   intro x
-  have h1 := integrableOn_bellman_rhs hlo hf_cont W₁ x.2
-  have h2 := integrableOn_bellman_rhs hlo hf_cont W₂ x.2
+  have h1 := integrableOn_bellman_rhs (μ := μ) hlo hf_cont W₁ x.2
+  have h2 := integrableOn_bellman_rhs (μ := μ) hlo hf_cont W₂ x.2
   have hs1 := bellmanResolventScalar_spec p μ (Set.Icc lo hi) h1
   have hs2 := bellmanResolventScalar_spec p μ (Set.Icc lo hi) h2
   have habs : ∀ᵐ y ∂(μ.restrict (Set.Icc lo hi)),
@@ -490,14 +507,15 @@ noncomputable def bellmanValue (p : SearchParams) (μ : Measure ℝ) {lo hi : �
     (hf_cont : ContinuousOn (Function.uncurry f) (Set.Icc lo hi ×ˢ Set.Icc lo hi)) : ℝ → ℝ :=
   letI : Nonempty ↥(Set.Icc lo hi) := ⟨⟨lo, ⟨le_rfl, hlo⟩⟩⟩
   let hcontract := bellmanResolventOp_contractingWith p μ hlo hf_cont
-  extendIcc hlo (hcontract.fixedPoint (bellmanResolventOp p μ hlo hf_cont))
+  let Wbc : ↥(Set.Icc lo hi) →ᵇ ℝ := hcontract.fixedPoint (bellmanResolventOp p μ hlo hf_cont)
+  extendIcc hlo Wbc
 
 theorem bellmanValue_continuous (p : SearchParams) (μ : Measure ℝ) {lo hi : ℝ}
     (hlo : lo ≤ hi) [IsFiniteMeasure (μ.restrict (Set.Icc lo hi))]
     {f : ℝ → ℝ → ℝ}
     (hf_cont : ContinuousOn (Function.uncurry f) (Set.Icc lo hi ×ˢ Set.Icc lo hi)) :
     Continuous (bellmanValue p μ hlo hf_cont) :=
-  continuous_extendIcc hlo _
+  continuous_extendIcc hlo (BoundedContinuousFunction.continuous _)
 
 theorem bellmanValue_bellmanGap_zero (p : SearchParams) (μ : Measure ℝ) {lo hi : ℝ}
     (hlo : lo ≤ hi) [IsFiniteMeasure (μ.restrict (Set.Icc lo hi))]
@@ -506,17 +524,18 @@ theorem bellmanValue_bellmanGap_zero (p : SearchParams) (μ : Measure ℝ) {lo h
     {x : ℝ} (hx : x ∈ Set.Icc lo hi) :
     bellmanGap p μ (Set.Icc lo hi) (fun y => f x y - bellmanValue p μ hlo hf_cont y)
       (bellmanValue p μ hlo hf_cont x) = 0 := by
-  letI : Nonempty ↥(Set.Icc lo hi) := ⟨⟨lo, ⟨le_rfl, hlo⟩⟩⟩
+  let : Nonempty ↥(Set.Icc lo hi) := ⟨⟨lo, ⟨le_rfl, hlo⟩⟩⟩
   let hcontract := bellmanResolventOp_contractingWith p μ hlo hf_cont
-  set Wbc := hcontract.fixedPoint (bellmanResolventOp p μ hlo hf_cont)
+  set Wbc : ↥(Set.Icc lo hi) →ᵇ ℝ := hcontract.fixedPoint (bellmanResolventOp p μ hlo hf_cont)
   have hfix : bellmanResolventOp p μ hlo hf_cont Wbc = Wbc := hcontract.fixedPoint_isFixedPt
   have hpt : bellmanValue p μ hlo hf_cont x = bellmanResolventFun p μ hlo hf_cont Wbc ⟨x, hx⟩ := by
     simp only [bellmanValue]
     rw [extendIcc_eq hlo Wbc hx]
     exact congr_arg (fun g : ↥(Set.Icc lo hi) →ᵇ ℝ => g ⟨x, hx⟩) hfix.symm
-  rw [hpt]
+  have hW_eq : bellmanValue p μ hlo hf_cont = extendIcc hlo Wbc := rfl
+  rw [hpt, hW_eq]
   exact (bellmanResolventScalar_spec p μ (Set.Icc lo hi)
-    (integrableOn_bellman_rhs hlo hf_cont Wbc hx)).2
+    (integrableOn_bellman_rhs (μ := μ) hlo hf_cont Wbc hx)).2
 
 /-- **Lemma 1 (Shimer & Smith 2000 — Existence, Uniqueness, and Properties of `W_μ`)**:
 For any finite measure `μ` on `[lo, hi]` and continuous production `f`:
@@ -534,9 +553,9 @@ theorem bellman_value_exists_unique (p : SearchParams) (μ : Measure ℝ) {lo hi
       (∀ W' : ℝ → ℝ, Measurable W' → BddAbove ((fun x => |W' x|) '' Set.Icc lo hi) →
         BellmanEqOn p f μ (Set.Icc lo hi) W' →
         ∀ x ∈ Set.Icc lo hi, W' x = W x) := by
-  letI : Nonempty ↥(Set.Icc lo hi) := ⟨⟨lo, ⟨le_rfl, hlo⟩⟩⟩
+  let : Nonempty ↥(Set.Icc lo hi) := ⟨⟨lo, ⟨le_rfl, hlo⟩⟩⟩
   let hcontract := bellmanResolventOp_contractingWith p μ hlo hf_cont
-  set Wbc := hcontract.fixedPoint (bellmanResolventOp p μ hlo hf_cont)
+  set Wbc : ↥(Set.Icc lo hi) →ᵇ ℝ := hcontract.fixedPoint (bellmanResolventOp p μ hlo hf_cont)
   set W := bellmanValue p μ hlo hf_cont
   have hfix : bellmanResolventOp p μ hlo hf_cont Wbc = Wbc := hcontract.fixedPoint_isFixedPt
   have hW_cont : Continuous W := bellmanValue_continuous p μ hlo hf_cont
@@ -548,7 +567,7 @@ theorem bellman_value_exists_unique (p : SearchParams) (μ : Measure ℝ) {lo hi
       exact congr_arg (fun g : ↥(Set.Icc lo hi) →ᵇ ℝ => g ⟨x, hx⟩) hfix.symm
     rw [hpt]
     exact (bellmanResolventScalar_spec p μ (Set.Icc lo hi)
-      (integrableOn_bellman_rhs hlo hf_cont Wbc hx)).1
+      (integrableOn_bellman_rhs (μ := μ) hlo hf_cont Wbc hx)).1
   have hW_bell : BellmanEqOn p f μ (Set.Icc lo hi) W := by
     intro x hx
     have hgap := bellmanValue_bellmanGap_zero p μ hlo hf_cont hx
@@ -561,15 +580,14 @@ theorem bellman_value_exists_unique (p : SearchParams) (μ : Measure ℝ) {lo hi
   have hW'_int : IntegrableOn W' (Set.Icc lo hi) μ := by
     obtain ⟨C, hC⟩ := hW'_bdd
     have hbound : ∀ y ∈ Set.Icc lo hi, ‖W' y‖ ≤ C := fun y hy => hC ⟨y, hy, rfl⟩
-    exact (integrableOn_const (C := C)
-      (hs := measure_lt_top (μ.restrict (Set.Icc lo hi)) univ |>.ne)).mono'
-      hW'_meas.aestronglyMeasurable
+    exact (integrable_const C).mono' hW'_meas.aestronglyMeasurable
       (ae_restrict_of_forall_mem measurableSet_Icc fun y hy =>
         by simpa [Real.norm_eq_abs] using hbound y hy)
-  have hW_int : IntegrableOn W (Set.Icc lo hi) μ := hW_cont.continuousOn.integrableOn_Icc
+  have hW_int : IntegrableOn W (Set.Icc lo hi) μ :=
+    continuousOn_Icc_integrableOn (μ := μ) hW_cont.continuousOn
   have hdiff_bdd : BddAbove ((fun y => |W' y - W y|) '' Set.Icc lo hi) := by
     obtain ⟨C', hC'⟩ := hW'_bdd
-    obtain ⟨mW, hmW⟩ := (isCompact_Icc.image hW_cont.abs.continuousOn).bddAbove
+    obtain ⟨mW, hmW⟩ := (isCompact_Icc.image_of_continuousOn hW_cont.abs.continuousOn).bddAbove
     refine ⟨C' + mW, ?_⟩
     rintro _ ⟨y, hy, rfl⟩
     calc
@@ -583,7 +601,8 @@ theorem bellman_value_exists_unique (p : SearchParams) (μ : Measure ℝ) {lo hi
     intro y hy
     have hfy_cont : ContinuousOn (fun z => f y z) (Set.Icc lo hi) :=
       hf_cont.comp (continuousOn_const.prodMk continuousOn_id) (fun z hz => ⟨hy, hz⟩)
-    have hfy_int : IntegrableOn (fun z => f y z) (Set.Icc lo hi) μ := hfy_cont.integrableOn_Icc
+    have hfy_int : IntegrableOn (fun z => f y z) (Set.Icc lo hi) μ :=
+      continuousOn_Icc_integrableOn (μ := μ) hfy_cont
     have hh1 : IntegrableOn (fun z => f y z - W' z) (Set.Icc lo hi) μ := hfy_int.sub hW'_int
     have hh2 : IntegrableOn (fun z => f y z - W z) (Set.Icc lo hi) μ := hfy_int.sub hW_int
     have hmeas1 := measurableSet_matchingSection_inter_Icc hlo hf_cont hW'_meas hy
@@ -625,13 +644,13 @@ theorem bellmanValue_le_bound {p : SearchParams} {μ : Measure ℝ} {lo hi : ℝ
   have hfx_cont : ContinuousOn (fun y => f x y) (Set.Icc lo hi) :=
     hf_cont.comp (continuousOn_const.prodMk continuousOn_id) (fun y hy => ⟨hx, hy⟩)
   have hint_lhs := integrableOn_max_sub
-    (hfx_cont.integrableOn_Icc.sub (hprops.1.integrableOn_Icc)) (W x)
+    ((continuousOn_Icc_integrableOn (μ := μ) hfx_cont).sub
+      (continuousOn_Icc_integrableOn (μ := μ) hprops.1)) (W x)
   have hmono_int :
       ∫ y in Set.Icc lo hi, max (f x y - W y - W x) 0 ∂μ ≤
         ∫ _ in Set.Icc lo hi, max (M_f - W x) 0 ∂μ := by
     refine integral_mono_ae hint_lhs
-      (integrableOn_const (C := max (M_f - W x) 0)
-        (hs := measure_lt_top (μ.restrict (Set.Icc lo hi)) univ |>.ne)) ?_
+      (integrableOn_const (C := max (M_f - W x) 0) (hs := measure_ne_top_of_finite_restrict)) ?_
     refine ae_restrict_of_forall_mem measurableSet_Icc fun y hy => ?_
     exact max_le_max (by linarith [hf_le x hx y hy, hW_nonneg y hy]) le_rfl
   rw [setIntegral_const, smul_eq_mul] at hmono_int
@@ -640,6 +659,8 @@ theorem bellmanValue_le_bound {p : SearchParams} {μ : Measure ℝ} {lo hi : ℝ
     nlinarith [p.kappa_pos]
   by_cases hle : W x ≤ M_f
   · rw [max_eq_left (sub_nonneg.mpr hle)] at hrW
+    have hr := p.hr
+    have hκ := p.kappa_pos
     have hden : 0 < p.r + p.kappa * μ.real (Set.Icc lo hi) := by positivity
     unfold bellmanContractionCoeff
     rw [div_mul_eq_mul_div, le_div_iff₀ hden]
@@ -667,9 +688,11 @@ theorem bellmanValue_monotoneOn {p : SearchParams} {μ : Measure ℝ} {lo hi : �
   have hfx₂ : ContinuousOn (fun y => f x₂ y) (Set.Icc lo hi) :=
     hf_cont.comp (continuousOn_const.prodMk continuousOn_id) (fun y hy => ⟨hx₂, hy⟩)
   have hh1 : IntegrableOn (fun y => f x₁ y - W y) (Set.Icc lo hi) μ :=
-    hfx₁.integrableOn_Icc.sub hW_cont.continuousOn.integrableOn_Icc
+    (continuousOn_Icc_integrableOn (μ := μ) hfx₁).sub
+      (continuousOn_Icc_integrableOn (μ := μ) hW_cont.continuousOn)
   have hh2 : IntegrableOn (fun y => f x₂ y - W y) (Set.Icc lo hi) μ :=
-    hfx₂.integrableOn_Icc.sub hW_cont.continuousOn.integrableOn_Icc
+    (continuousOn_Icc_integrableOn (μ := μ) hfx₂).sub
+      (continuousOn_Icc_integrableOn (μ := μ) hW_cont.continuousOn)
   have hle : ∀ᵐ y ∂(μ.restrict (Set.Icc lo hi)),
       (f x₁ y - W y) - (f x₂ y - W y) ≤ 0 := by
     refine ae_restrict_of_forall_mem measurableSet_Icc fun y hy => ?_
@@ -697,8 +720,10 @@ theorem bellmanValue_lipschitzOn {p : SearchParams} {μ : Measure ℝ} {lo hi : 
     hf_cont.comp (continuousOn_const.prodMk continuousOn_id) (fun y hy => ⟨hx₁, hy⟩)
   have hfx₂ : ContinuousOn (fun y => f x₂ y) (Set.Icc lo hi) :=
     hf_cont.comp (continuousOn_const.prodMk continuousOn_id) (fun y hy => ⟨hx₂, hy⟩)
-  have hh1 := hfx₁.integrableOn_Icc.sub hW_cont.continuousOn.integrableOn_Icc
-  have hh2 := hfx₂.integrableOn_Icc.sub hW_cont.continuousOn.integrableOn_Icc
+  have hh1 := (continuousOn_Icc_integrableOn (μ := μ) hfx₁).sub
+    (continuousOn_Icc_integrableOn (μ := μ) hW_cont.continuousOn)
+  have hh2 := (continuousOn_Icc_integrableOn (μ := μ) hfx₂).sub
+    (continuousOn_Icc_integrableOn (μ := μ) hW_cont.continuousOn)
   have habs : ∀ᵐ y ∂(μ.restrict (Set.Icc lo hi)),
       |(f x₁ y - W y) - (f x₂ y - W y)| ≤ L_f * |x₁ - x₂| := by
     refine ae_restrict_of_forall_mem measurableSet_Icc fun y hy => ?_
@@ -710,17 +735,19 @@ theorem bellmanValue_lipschitzOn {p : SearchParams} {μ : Measure ℝ} {lo hi : 
 
 /-- Helper: `withDensity (ENNReal.ofReal ∘ u)` has finite measure when `u ≤ ℓ` and `IntegrableOn ℓ`. -/
 theorem isFiniteMeasure_restrict_withDensity_ofReal {ν : Measure ℝ} {D : Set ℝ}
-    {u ℓ : ℝ → ℝ} (hu_meas : Measurable u) (hu_le : ∀ x ∈ D, 0 ≤ u x ∧ u x ≤ ℓ x)
+    {u ℓ : ℝ → ℝ} (hD : MeasurableSet D) (hu_le : ∀ x ∈ D, 0 ≤ u x ∧ u x ≤ ℓ x)
     (hℓ_int : IntegrableOn ℓ D ν) :
     IsFiniteMeasure ((ν.restrict D).withDensity (fun y => ENNReal.ofReal (u y))) := by
   constructor
-  rw [withDensity_apply _ MeasurableSet.univ, setLIntegral_univ]
+  rw [withDensity_apply _ MeasurableSet.univ, Measure.restrict_univ]
   have hle : ∫⁻ y, ENNReal.ofReal (u y) ∂(ν.restrict D) ≤
       ∫⁻ y, ‖ℓ y‖ₑ ∂(ν.restrict D) := by
     refine lintegral_mono_ae ?_
-    refine ae_restrict_of_forall_mem (measurableSet_Icc.of_le ?_) ?_
-  -- Wait: `D` may be general measurable set; handle below with `MeasurableSet D` or `ae_restrict`!
-    sorry
+    refine (ae_restrict_iff' hD).mpr (Filter.Eventually.of_forall fun y hy => ?_)
+    have h := hu_le y hy
+    rw [← ofReal_norm]
+    exact ENNReal.ofReal_le_ofReal (h.2.trans (le_trans (le_abs_self _) (by simp)))
+  exact lt_of_le_of_lt hle hℓ_int.2
 
 end BellmanExistence
 
