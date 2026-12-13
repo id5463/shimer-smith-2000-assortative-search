@@ -809,7 +809,7 @@ private lemma fubini_f1_diff_eq
       rw [h_eq, Set.inter_eq_self_of_subset_right h_sub_Ioo, ← integral_Ioc_eq_integral_Ioo,
         ← intervalIntegral.integral_of_le hxz.le, hftc]
     · have h0 : (fun t => if x < t ∧ t < x then f_12 s t
-          else if x < t ∧ t < x then - f_12 s t else 0) = 0 := by
+          else if x < t ∧ t < x then - f_12 s t else 0) = fun _ => 0 := by
         ext t
         have hxt : ¬ (x < t ∧ t < x) := fun ⟨h1, h2⟩ => h1.not_gt h2
         simp [hxt]
@@ -879,7 +879,7 @@ private lemma fubini_f1_diff_eq
     rw [abs_mul]
     by_cases h1 : x < p.2 ∧ p.2 < p.1
     · simpa [h1] using hbd
-    · by_cases h2 : p.1 < p.2 ∧ p.2 < x <;> simp [h1, h2, hbd, le_max_right]
+    · by_cases h2 : p.1 < p.2 ∧ p.2 < x <;> simp [h1, h2, hbd]
   have hLHS : ∫ z in M₀, (f_1 s z - f_1 s x) ∂μ =
       ∫ z, ∫ t, F (z, t) ∂(volume.restrict I) ∂(μ.restrict M₀) := by
     refine setIntegral_congr_fun hM₀_meas fun z hz => ?_
@@ -992,9 +992,9 @@ private lemma lspm_crossing_integral_ge {f_12 : ℝ → ℝ → ℝ} (μ : Measu
     c * f_12 s x ≤ ∫ t in Set.Ioo lo hi, f_12 s t * crossingKernel μ M₀ x t ∂volume := by
   set I := Set.Ioo lo hi
   let K : I → I → ℝ := fun a b => f_12 a.1 b.1
-  have hK : LogSupermodular K := by
-    intro a₁ a₂ ha b₁ b₂ hb
-    exact hf12_lspm.2 a₁.2 a₂.2 ha b₁.2 b₂.2 hb
+  have hK : LogSupermodular K :=
+    ⟨fun a b => (hf12_pos a.1 a.2 b.1 b.2).le,
+      fun a₁ a₂ b₁ b₂ ha hb => hf12_lspm.2 a₁.2 a₂.2 ha b₁.2 b₂.2 hb⟩
   have hK_pos : ∀ a b : I, 0 < K a b := fun a b => hf12_pos a.1 a.2 b.1 b.2
   set xI : I := ⟨x, hx⟩
   let h_sub : I → ℝ := fun t => Function.update (crossingKernel μ M₀ x) x (-1) t.1
@@ -1003,17 +1003,18 @@ private lemma lspm_crossing_integral_ge {f_12 : ℝ → ℝ → ℝ} (μ : Measu
     · dsimp [h_sub]
       rcases eq_or_lt_of_le ht with rfl | htx
       · dsimp [xI]; rw [Function.update_self]; norm_num
-      · have hne : t.1 ≠ x := ne_of_lt htx
+      · have htx' : t.1 < x := htx
+        have hne : t.1 ≠ x := ne_of_lt htx'
         rw [Function.update_of_ne hne]
-        unfold crossingKernel
-        have h1 : ¬ x < t.1 := not_lt.2 htx.le
-        rw [if_neg h1, if_pos htx]
+        unfold crossingKernel Measure.real
+        have h1 : ¬ x < t.1 := not_lt.2 htx'.le
+        simp only [h1, ↓reduceIte, htx']
         exact neg_nonpos.2 ENNReal.toReal_nonneg
     · dsimp [h_sub]
       have hxt : x < t.1 := ht
       rw [Function.update_of_ne hxt.ne']
-      unfold crossingKernel
-      rw [if_pos hxt]
+      unfold crossingKernel Measure.real
+      simp only [hxt, ↓reduceIte]
       exact ENNReal.toReal_nonneg
   set ν₀ : Measure I := (volume.restrict I).comap Subtype.val
   set ν : Measure I := ν₀ + ENNReal.ofReal c • Measure.dirac xI
@@ -1022,13 +1023,17 @@ private lemma lspm_crossing_integral_ge {f_12 : ℝ → ℝ → ℝ} (μ : Measu
     rw [Measure.comap_apply _ Subtype.val_injective
       (fun _ hs => (MeasurableEmbedding.subtype_coe measurableSet_Ioo).measurableSet_image.2 hs) _
       MeasurableSet.univ]
-    simpa [Measure.restrict_apply_univ] using (volume_Ioo_lt_top (lo := lo) (hi := hi))
+    simp only [Set.image_univ, Subtype.range_coe_subtype]
+    change (volume.restrict I) {x | x ∈ I} < ⊤
+    have h_set : {x | x ∈ I} = I := rfl
+    rw [h_set, Measure.restrict_apply measurableSet_Ioo, Set.inter_self]
+    exact volume_Ioo_lt_top
   have hν_fin : IsFiniteMeasure ν :=
     ⟨by
       dsimp [ν]
-      simp only [Measure.coe_add, Pi.add_apply, Measure.coe_smul, Pi.smul_apply, smul_eq_mul]
-      exact ENNReal.add_lt_top.2 ⟨hν₀_fin, ENNReal.mul_lt_top ENNReal.ofReal_lt_top
-        (by simp)⟩⟩
+      have hd : (Measure.dirac xI) Set.univ = 1 := measure_univ
+      rw [hd, mul_one]
+      exact ENNReal.add_lt_top.2 ⟨hν₀_fin, ENNReal.ofReal_lt_top⟩⟩
   have h_upd_eq : ∀ u ∈ I,
       ∫ t in I, f_12 u t * Function.update (crossingKernel μ M₀ x) x (-1) t ∂volume =
         ∫ t in I, f_12 u t * crossingKernel μ M₀ x t ∂volume := by
@@ -1039,18 +1044,17 @@ private lemma lspm_crossing_integral_ge {f_12 : ℝ → ℝ → ℝ} (μ : Measu
       rw [mem_ae_iff, compl_compl]; exact measure_singleton x
     filter_upwards [h_null] with t ht _
     rw [Function.update_of_ne ht]
-  have h_comap_eq : ∀ u ∈ I,
-      ∫ t : I, K ⟨u, ‹_›⟩ t * h_sub t ∂ν₀ =
+  have h_comap_eq : ∀ (u) (hu : u ∈ I),
+      ∫ t : I, K ⟨u, hu⟩ t * h_sub t ∂ν₀ =
         ∫ t in I, f_12 u t * crossingKernel μ M₀ x t ∂volume := by
     intro u hu
-    calc
-      ∫ t : I, K ⟨u, hu⟩ t * h_sub t ∂ν₀
-          = ∫ t in I, f_12 u t * Function.update (crossingKernel μ M₀ x) x (-1) t ∂volume :=
-        integral_subtype_comap measurableSet_Ioo
-          (fun t => f_12 u t * Function.update (crossingKernel μ M₀ x) x (-1) t)
-      _ = ∫ t in I, f_12 u t * crossingKernel μ M₀ x t ∂volume := h_upd_eq u hu
-  have h_dirac_eq : ∀ u ∈ I,
-      ∫ t : I, K ⟨u, ‹_›⟩ t * h_sub t ∂(ENNReal.ofReal c • Measure.dirac xI) = - (c * f_12 u x) := by
+    dsimp only [K, h_sub, ν₀]
+    rw [integral_subtype_comap measurableSet_Ioo
+      (fun t => f_12 u t * Function.update (crossingKernel μ M₀ x) x (-1) t),
+      Measure.restrict_restrict measurableSet_Ioo, Set.inter_self]
+    exact h_upd_eq u hu
+  have h_dirac_eq : ∀ (u) (hu : u ∈ I),
+      ∫ t : I, K ⟨u, hu⟩ t * h_sub t ∂(ENNReal.ofReal c • Measure.dirac xI) = - (c * f_12 u x) := by
     intro u hu
     rw [integral_smul_measure, integral_dirac, ENNReal.toReal_ofReal hc_nonneg]
     dsimp [K, h_sub, xI]
@@ -1059,11 +1063,15 @@ private lemma lspm_crossing_integral_ge {f_12 : ℝ → ℝ → ℝ} (μ : Measu
   have h_int_ν : ∀ a : I, Integrable (fun t : I => K a t * h_sub t) ν := by
     intro a
     have hf12_a_cont : Continuous (fun t : I => f_12 a.1 t.1) :=
-      continuousOn_iff_continuous_restrict.1
+      continuousOn_iff_continuous_domRestrict.1
         ((continuousOn_uncurry_fst hf12_cont (Set.Ioo_subset_Icc_self a.2)).mono
           Set.Ioo_subset_Icc_self)
-    have hh_meas : Measurable h_sub :=
-      ((measurable_crossingKernel μ M₀ x hM₀).update).comp measurable_subtype_coe
+    have hh_meas : Measurable h_sub := by
+      have h_eq : h_sub = fun t : I => if t.1 = x then (-1 : ℝ) else crossingKernel μ M₀ x t.1 := by
+        ext t; simp [h_sub, Function.update_apply]
+      rw [h_eq]
+      exact Measurable.ite ((measurableSet_singleton x).preimage measurable_subtype_coe)
+        measurable_const ((measurable_crossingKernel μ M₀ x hM₀).comp measurable_subtype_coe)
     have h_meas : AEStronglyMeasurable (fun t : I => K a t * h_sub t) ν :=
       (hf12_a_cont.measurable.mul hh_meas).aestronglyMeasurable
     obtain ⟨C₁₂, hC₁₂⟩ := isCompact_Icc.exists_bound_of_continuousOn
@@ -1076,21 +1084,22 @@ private lemma lspm_crossing_integral_ge {f_12 : ℝ → ℝ → ℝ} (μ : Measu
       have hbd2 : ‖h_sub t‖ ≤ max (μ.real M₀) 1 := by
         dsimp [h_sub]
         by_cases htx : t.1 = x
-        · rw [htx, Function.update_self]; simp [le_max_right]
+        · rw [htx, Function.update_self, abs_neg, abs_one]; exact le_max_right _ _
         · rw [Function.update_of_ne htx]
           unfold crossingKernel
           by_cases h1 : x < t.1
-          · simp only [h1, ↓reduceIte, Real.norm_eq_abs, abs_of_nonneg ENNReal.toReal_nonneg]
+          · simp only [h1, ↓reduceIte]
+            rw [abs_of_nonneg (by unfold Measure.real; exact ENNReal.toReal_nonneg)]
             exact (measureReal_mono Set.inter_subset_left hM₀).trans (le_max_left _ _)
           · have h2 : t.1 < x := lt_of_le_of_ne (not_lt.1 h1) htx
-            rw [if_neg h1, if_pos h2, norm_neg, Real.norm_eq_abs,
-              abs_of_nonneg ENNReal.toReal_nonneg]
+            simp only [h1, ↓reduceIte, h2]
+            rw [abs_neg, abs_of_nonneg (by unfold Measure.real; exact ENNReal.toReal_nonneg)]
             exact (measureReal_mono Set.inter_subset_left hM₀).trans (le_max_left _ _)
       rw [norm_mul]
       exact mul_le_mul hbd1 hbd2 (norm_nonneg _) (le_max_right _ _)
     exact ⟨h_meas, @HasFiniteIntegral.of_bounded _ _ _ _ _ hν_fin _ B (Eventually.of_forall h_bdd)⟩
-  have h_sum_eq : ∀ u ∈ I,
-      ∫ t : I, K ⟨u, ‹_›⟩ t * h_sub t ∂ν =
+  have h_sum_eq : ∀ (u) (hu : u ∈ I),
+      ∫ t : I, K ⟨u, hu⟩ t * h_sub t ∂ν =
         (∫ t in I, f_12 u t * crossingKernel μ M₀ x t ∂volume) - c * f_12 u x := by
     intro u hu
     have ha_int_0 : Integrable (fun t : I => K ⟨u, hu⟩ t * h_sub t) ν₀ :=
@@ -1165,13 +1174,11 @@ private lemma term1_nonpos_of_lspm {p : SearchParams} {f f_1 f_12 : ℝ → ℝ 
   have hrat := lspm_cross_deriv_ratio hf1_lspm hf1_deriv hy₀ hs hx hy₀s
   have h_key : (p.r / p.kappa) * f_1 s x ≤ c * f_12 s x := by
     dsimp [c]
-    rw [mul_assoc, div_mul_div_comm, div_le_div_iff₀ p.kappa_pos (mul_pos p.kappa_pos hf12_y₀x_pos)]
-    have h1 : p.r * f_1 s x * (p.kappa * f_12 y₀ x) = p.r * p.kappa * (f_1 s x * f_12 y₀ x) := by
-      ring
-    have h2 : p.r * (f_1 y₀ x * f_12 s x) * p.kappa = p.r * p.kappa * (f_1 y₀ x * f_12 s x) := by
-      ring
-    rw [h1, h2]
-    exact mul_le_mul_of_nonneg_left hrat (mul_nonneg p.hr.le p.kappa_pos.le)
+    have hdiv : f_1 s x ≤ (f_1 y₀ x / f_12 y₀ x) * f_12 s x := by
+      rw [div_mul_eq_mul_div, le_div_iff₀ hf12_y₀x_pos]
+      exact hrat
+    rw [mul_assoc]
+    exact mul_le_mul_of_nonneg_left hdiv (div_nonneg p.hr.le p.kappa_pos.le)
   have h3 := h_key.trans hcross
   rw [div_mul_eq_mul_div, div_le_iff₀ p.kappa_pos] at h3
   linarith
@@ -1190,10 +1197,11 @@ private lemma lsub_crossing_integral_ge {f_12 : ℝ → ℝ → ℝ} (μ : Measu
       ∫ t in Set.Ioo lo hi, (-f_12 s t) * (-crossingKernel μ M₀ x t) ∂volume := by
   set I := Set.Ioo lo hi
   let K : I → Iᵒᵈ → ℝ := fun a b => - f_12 a.1 (OrderDual.ofDual b).1
-  have hK : LogSupermodular K := by
-    intro a₁ a₂ ha b₁ b₂ hb
-    have h_lsub := hf12_lsub.2 a₁.2 a₂.2 ha (OrderDual.ofDual b₂).2 (OrderDual.ofDual b₁).2 hb
-    simpa [K] using h_lsub
+  have hK : LogSupermodular K :=
+    ⟨fun a b => neg_nonneg.2 (hf12_neg a.1 a.2 (OrderDual.ofDual b).1 (OrderDual.ofDual b).2).le,
+      fun a₁ a₂ b₁ b₂ ha hb => by
+        have h_lsub := hf12_lsub.2 a₁.2 a₂.2 ha (OrderDual.ofDual b₂).2 (OrderDual.ofDual b₁).2 hb
+        simpa [K] using h_lsub⟩
   have hK_pos : ∀ a : I, ∀ b : Iᵒᵈ, 0 < K a b := fun a b =>
     neg_pos.2 (hf12_neg a.1 a.2 (OrderDual.ofDual b).1 (OrderDual.ofDual b).2)
   set xI : I := ⟨x, hx⟩
@@ -1206,15 +1214,15 @@ private lemma lsub_crossing_integral_ge {f_12 : ℝ → ℝ → ℝ} (μ : Measu
       rcases eq_or_lt_of_le hxt with h_eq | hlt
       · rw [← h_eq, Function.update_self]; norm_num
       · rw [Function.update_of_ne hlt.ne']
-        unfold crossingKernel
-        rw [if_pos hlt, neg_nonpos]
+        unfold crossingKernel Measure.real
+        simp only [hlt, ↓reduceIte, neg_nonpos]
         exact ENNReal.toReal_nonneg
     · dsimp [h_sub]
       have htx : (OrderDual.ofDual t).1 < x := ht
       rw [Function.update_of_ne htx.ne]
-      unfold crossingKernel
+      unfold crossingKernel Measure.real
       have h1 : ¬ x < (OrderDual.ofDual t).1 := not_lt.2 htx.le
-      rw [if_neg h1, if_pos htx, neg_neg]
+      simp only [h1, ↓reduceIte, htx, neg_neg]
       exact ENNReal.toReal_nonneg
   set ν₀I : Measure I := (volume.restrict I).comap Subtype.val
   let e : I ≃ᵐ Iᵒᵈ :=
@@ -1231,15 +1239,20 @@ private lemma lsub_crossing_integral_ge {f_12 : ℝ → ℝ → ℝ} (μ : Measu
     rw [Measure.comap_apply _ Subtype.val_injective
       (fun _ hs => (MeasurableEmbedding.subtype_coe measurableSet_Ioo).measurableSet_image.2 hs) _
       MeasurableSet.univ]
-    simpa [Measure.restrict_apply_univ] using (volume_Ioo_lt_top (lo := lo) (hi := hi))
+    simp only [Set.image_univ, Subtype.range_coe_subtype]
+    change (volume.restrict I) {x | x ∈ I} < ⊤
+    have h_set : {x | x ∈ I} = I := rfl
+    rw [h_set, Measure.restrict_apply measurableSet_Ioo, Set.inter_self]
+    exact volume_Ioo_lt_top
   have hν₀_fin : ν₀ Set.univ < ⊤ := by
-    simpa [ν₀, Measure.map_apply e.measurable MeasurableSet.univ] using hν₀I_fin
+    rw [Measure.map_apply e.measurable MeasurableSet.univ, Set.preimage_univ]
+    exact hν₀I_fin
   have hν_fin : IsFiniteMeasure ν :=
     ⟨by
       dsimp [ν]
-      simp only [Measure.coe_add, Pi.add_apply, Measure.coe_smul, Pi.smul_apply, smul_eq_mul]
-      exact ENNReal.add_lt_top.2 ⟨hν₀_fin, ENNReal.mul_lt_top ENNReal.ofReal_lt_top
-        (by simp)⟩⟩
+      have hd : (Measure.dirac (OrderDual.toDual xI)) Set.univ = 1 := measure_univ
+      rw [hd, mul_one]
+      exact ENNReal.add_lt_top.2 ⟨hν₀_fin, ENNReal.ofReal_lt_top⟩⟩
   have h_upd_eq : ∀ u ∈ I,
       ∫ t in I, (-f_12 u t) * Function.update (fun v => -crossingKernel μ M₀ x v) x (-1) t ∂volume =
         ∫ t in I, (-f_12 u t) * (-crossingKernel μ M₀ x t) ∂volume := by
@@ -1250,27 +1263,37 @@ private lemma lsub_crossing_integral_ge {f_12 : ℝ → ℝ → ℝ} (μ : Measu
       rw [mem_ae_iff, compl_compl]; exact measure_singleton x
     filter_upwards [h_null] with t ht _
     rw [Function.update_of_ne ht]
-  have h_map_eq : ∀ u ∈ I,
-      ∫ t : Iᵒᵈ, K ⟨u, ‹_›⟩ t * h_sub t ∂ν₀ =
+  have h_map_eq : ∀ (u) (hu : u ∈ I),
+      ∫ t : Iᵒᵈ, K ⟨u, hu⟩ t * h_sub t ∂ν₀ =
         ∫ t in I, (-f_12 u t) * (-crossingKernel μ M₀ x t) ∂volume := by
     intro u hu
     have h_meas_fn : AEStronglyMeasurable (fun t : Iᵒᵈ => K ⟨u, hu⟩ t * h_sub t) ν₀ := by
       have hf12_u_cont : Continuous (fun t : Iᵒᵈ => -f_12 u (OrderDual.ofDual t).1) :=
-        continuousOn_iff_continuous_restrict.1
+        continuousOn_iff_continuous_domRestrict.1
           ((continuousOn_uncurry_fst hf12_cont (Set.Ioo_subset_Icc_self hu)).neg.mono
             Set.Ioo_subset_Icc_self)
-      have hh_meas : Measurable h_sub :=
-        ((measurable_crossingKernel μ M₀ x hM₀).neg.update).comp measurable_subtype_coe
+      have hh_meas : Measurable h_sub := by
+        have h_eq : h_sub = fun t : Iᵒᵈ =>
+            if (OrderDual.ofDual t).1 = x then (-1 : ℝ)
+            else -crossingKernel μ M₀ x (OrderDual.ofDual t).1 := by
+          ext t; simp [h_sub, Function.update_apply]
+        rw [h_eq]
+        have h_of : Measurable (fun t : Iᵒᵈ => (OrderDual.ofDual t).1) :=
+          measurable_subtype_coe.comp e.symm.measurable
+        exact Measurable.ite ((measurableSet_singleton x).preimage h_of)
+          measurable_const ((measurable_crossingKernel μ M₀ x hM₀).neg.comp h_of)
       exact (hf12_u_cont.measurable.mul hh_meas).aestronglyMeasurable
     rw [MeasureTheory.integral_map e.measurable.aemeasurable h_meas_fn]
-    have h_comap := integral_subtype_comap measurableSet_Ioo
-      (fun t => (-f_12 u t) * Function.update (fun v => -crossingKernel μ M₀ x v) x (-1) t)
-    calc
-      ∫ x_1 : I, K ⟨u, hu⟩ (e x_1) * h_sub (e x_1) ∂ν₀I
-          = ∫ t in I, (-f_12 u t) * Function.update (fun v => -crossingKernel μ M₀ x v) x (-1) t ∂volume := h_comap
-      _ = ∫ t in I, (-f_12 u t) * (-crossingKernel μ M₀ x t) ∂volume := h_upd_eq u hu
-  have h_dirac_eq : ∀ u ∈ I,
-      ∫ t : Iᵒᵈ, K ⟨u, ‹_›⟩ t * h_sub t ∂(ENNReal.ofReal c • Measure.dirac (OrderDual.toDual xI)) =
+    have h_eq_integrand : (fun x_1 : I => K ⟨u, hu⟩ (e x_1) * h_sub (e x_1)) =
+        fun x_1 : I => (-f_12 u x_1.1) * Function.update (fun v => -crossingKernel μ M₀ x v) x (-1) x_1.1 := rfl
+    rw [h_eq_integrand]
+    dsimp only [ν₀I]
+    rw [integral_subtype_comap measurableSet_Ioo
+      (fun t => (-f_12 u t) * Function.update (fun v => -crossingKernel μ M₀ x v) x (-1) t),
+      Measure.restrict_restrict measurableSet_Ioo, Set.inter_self]
+    exact h_upd_eq u hu
+  have h_dirac_eq : ∀ (u) (hu : u ∈ I),
+      ∫ t : Iᵒᵈ, K ⟨u, hu⟩ t * h_sub t ∂(ENNReal.ofReal c • Measure.dirac (OrderDual.toDual xI)) =
         - (c * (-f_12 u x)) := by
     intro u hu
     rw [integral_smul_measure, integral_dirac, ENNReal.toReal_ofReal hc_nonneg]
@@ -1280,11 +1303,19 @@ private lemma lsub_crossing_integral_ge {f_12 : ℝ → ℝ → ℝ} (μ : Measu
   have h_int_ν : ∀ a : I, Integrable (fun t : Iᵒᵈ => K a t * h_sub t) ν := by
     intro a
     have hf12_a_cont : Continuous (fun t : Iᵒᵈ => -f_12 a.1 (OrderDual.ofDual t).1) :=
-      continuousOn_iff_continuous_restrict.1
+      continuousOn_iff_continuous_domRestrict.1
         ((continuousOn_uncurry_fst hf12_cont (Set.Ioo_subset_Icc_self a.2)).neg.mono
           Set.Ioo_subset_Icc_self)
-    have hh_meas : Measurable h_sub :=
-      ((measurable_crossingKernel μ M₀ x hM₀).neg.update).comp measurable_subtype_coe
+    have hh_meas : Measurable h_sub := by
+      have h_eq : h_sub = fun t : Iᵒᵈ =>
+          if (OrderDual.ofDual t).1 = x then (-1 : ℝ)
+          else -crossingKernel μ M₀ x (OrderDual.ofDual t).1 := by
+        ext t; simp [h_sub, Function.update_apply]
+      rw [h_eq]
+      have h_of : Measurable (fun t : Iᵒᵈ => (OrderDual.ofDual t).1) :=
+        measurable_subtype_coe.comp e.symm.measurable
+      exact Measurable.ite ((measurableSet_singleton x).preimage h_of)
+        measurable_const ((measurable_crossingKernel μ M₀ x hM₀).neg.comp h_of)
     have h_meas : AEStronglyMeasurable (fun t : Iᵒᵈ => K a t * h_sub t) ν :=
       (hf12_a_cont.measurable.mul hh_meas).aestronglyMeasurable
     obtain ⟨C₁₂, hC₁₂⟩ := isCompact_Icc.exists_bound_of_continuousOn
@@ -1293,26 +1324,29 @@ private lemma lsub_crossing_integral_ge {f_12 : ℝ → ℝ → ℝ} (μ : Measu
     have h_bdd : ∀ t : Iᵒᵈ, ‖K a t * h_sub t‖ ≤ B := by
       intro t
       have hbd1 : ‖K a t‖ ≤ max C₁₂ 0 := by
-        simpa [K] using (hC₁₂ (OrderDual.ofDual t).1
-          (Set.Ioo_subset_Icc_self (OrderDual.ofDual t).2)).trans (le_max_left _ _)
+        dsimp [K]
+        rw [abs_neg]
+        exact (hC₁₂ (OrderDual.ofDual t).1
+          (Set.Ioo_subset_Icc_self (OrderDual.ofDual t).2)).trans (le_max_left C₁₂ 0)
       have hbd2 : ‖h_sub t‖ ≤ max (μ.real M₀) 1 := by
         dsimp [h_sub]
         by_cases htx : (OrderDual.ofDual t).1 = x
-        · rw [htx, Function.update_self]; simp [le_max_right]
+        · rw [htx, Function.update_self, abs_neg, abs_one]; exact le_max_right _ _
         · rw [Function.update_of_ne htx]
           unfold crossingKernel
           by_cases h1 : x < (OrderDual.ofDual t).1
-          · rw [if_pos h1, norm_neg, Real.norm_eq_abs, abs_of_nonneg ENNReal.toReal_nonneg]
+          · simp only [h1, ↓reduceIte]
+            rw [abs_neg, abs_of_nonneg (by unfold Measure.real; exact ENNReal.toReal_nonneg)]
             exact (measureReal_mono Set.inter_subset_left hM₀).trans (le_max_left _ _)
           · have h2 : (OrderDual.ofDual t).1 < x := lt_of_le_of_ne (not_lt.1 h1) htx
-            rw [if_neg h1, if_pos h2, neg_neg, Real.norm_eq_abs,
-              abs_of_nonneg ENNReal.toReal_nonneg]
+            simp only [h1, ↓reduceIte, h2]
+            rw [neg_neg, abs_of_nonneg (by unfold Measure.real; exact ENNReal.toReal_nonneg)]
             exact (measureReal_mono Set.inter_subset_left hM₀).trans (le_max_left _ _)
       rw [norm_mul]
       exact mul_le_mul hbd1 hbd2 (norm_nonneg _) (le_max_right _ _)
     exact ⟨h_meas, @HasFiniteIntegral.of_bounded _ _ _ _ _ hν_fin _ B (Eventually.of_forall h_bdd)⟩
-  have h_sum_eq : ∀ u ∈ I,
-      ∫ t : Iᵒᵈ, K ⟨u, ‹_›⟩ t * h_sub t ∂ν =
+  have h_sum_eq : ∀ (u) (hu : u ∈ I),
+      ∫ t : Iᵒᵈ, K ⟨u, hu⟩ t * h_sub t ∂ν =
         (∫ t in I, (-f_12 u t) * (-crossingKernel μ M₀ x t) ∂volume) - c * (-f_12 u x) := by
     intro u hu
     have ha_int_0 : Integrable (fun t : Iᵒᵈ => K ⟨u, hu⟩ t * h_sub t) ν₀ :=
@@ -1381,7 +1415,7 @@ private lemma term1_nonpos_of_lsub {p : SearchParams} {f f_1 f_12 : ℝ → ℝ 
   have hc_eq : c * (-f_12 y₀ x) ≤
       ∫ t in Set.Ioo lo hi, (-f_12 y₀ t) * (-crossingKernel μ My₀ x t) ∂volume := by
     have hmul : c * (-f_12 y₀ x) = (p.r / p.kappa) * f_1 y₀ x := by
-      dsimp [c]; field_simp [hf12_y₀x_pos.ne']
+      dsimp [c]; field_simp [p.kappa_pos.ne', (hf12_neg y₀ hy₀ x hx).ne]
     rw [hmul, ← hflip y₀, ← hfub_y₀, div_mul_eq_mul_div, div_le_iff₀ p.kappa_pos]
     linarith
   have hcross := lsub_crossing_integral_ge μ hc_nonneg hMy₀_fin hf12_cont hf12_neg hf12_lsub
@@ -1390,13 +1424,11 @@ private lemma term1_nonpos_of_lsub {p : SearchParams} {f f_1 f_12 : ℝ → ℝ 
   have hrat := lsub_cross_deriv_ratio hf1_lsub hf1_deriv hy₀ hs hx hy₀s
   have h_key : (p.r / p.kappa) * f_1 s x ≤ c * (-f_12 s x) := by
     dsimp [c]
-    rw [mul_assoc, div_mul_div_comm, div_le_div_iff₀ p.kappa_pos (mul_pos p.kappa_pos hf12_y₀x_pos)]
-    have h1 : p.r * f_1 s x * (p.kappa * (-f_12 y₀ x)) = p.r * p.kappa * ((-f_12 y₀ x) * f_1 s x) := by
-      ring
-    have h2 : p.r * (f_1 y₀ x * (-f_12 s x)) * p.kappa = p.r * p.kappa * (f_1 y₀ x * (-f_12 s x)) := by
-      ring
-    rw [h1, h2]
-    exact mul_le_mul_of_nonneg_left hrat (mul_nonneg p.hr.le p.kappa_pos.le)
+    have hdiv : f_1 s x ≤ (f_1 y₀ x / (- f_12 y₀ x)) * (- f_12 s x) := by
+      rw [div_mul_eq_mul_div, le_div_iff₀ hf12_y₀x_pos]
+      linarith [hrat]
+    rw [mul_assoc]
+    exact mul_le_mul_of_nonneg_left hdiv (div_nonneg p.hr.le p.kappa_pos.le)
   have h3 := h_key.trans hcross
   rw [div_mul_eq_mul_div, div_le_iff₀ p.kappa_pos] at h3
   linarith
@@ -1623,7 +1655,7 @@ private lemma continuousOn_sign_Icc_of_Ioo {f_12 : ℝ → ℝ → ℝ} {lo hi u
       · have h0 : Tendsto (fun n : ℕ => lo + (hi - lo) / ((n : ℝ) + 2)) atTop (𝓝 lo) := by
           simpa using tendsto_const_nhds.add ((tendsto_const_nhds (x := hi - lo)).div_atTop h_den)
         simpa [min_eq_left (by linarith : lo ≤ (lo + hi) / 2)] using
-          h0.min tendsto_const_nhds
+          h0.min (tendsto_const_nhds (x := (lo + hi) / 2))
     · refine ⟨fun n => max (t - (t - lo) / ((n : ℝ) + 2)) ((lo + t) / 2), fun n => ?_, ?_⟩
       · have hn : (0 : ℝ) < n + 2 := by positivity
         exact ⟨lt_of_lt_of_le (by linarith) (le_max_right _ _),
@@ -1631,7 +1663,7 @@ private lemma continuousOn_sign_Icc_of_Ioo {f_12 : ℝ → ℝ → ℝ} {lo hi u
       · have h0 : Tendsto (fun n : ℕ => t - (t - lo) / ((n : ℝ) + 2)) atTop (𝓝 t) := by
           simpa using tendsto_const_nhds.sub ((tendsto_const_nhds (x := t - lo)).div_atTop h_den)
         simpa [max_eq_left (by linarith : (lo + t) / 2 ≤ t)] using
-          h0.max tendsto_const_nhds
+          h0.max (tendsto_const_nhds (x := (lo + t) / 2))
   obtain ⟨seq, hseq_I, hseq_lim⟩ := h_ev
   have h_cont_t : ContinuousOn (f_12 u) (Set.Icc lo hi) :=
     continuousOn_uncurry_fst hf12_cont (Set.Ioo_subset_Icc_self hu)
@@ -1716,10 +1748,11 @@ theorem surplus_quasiconcave_of_logSupermodular {p : SearchParams} {f f_1 f_12 :
       filter_upwards [isOpen_Ioo.mem_nhds hy₀_Ioo₁₂] with t ht
       exact hy₀_val.symm ▸ hy_m_min (Set.Ioo_subset_Icc_self ht)
     exact hmin.hasDerivAt_eq_zero (hg'_deriv y₀ hy₀_Ioo)
+  have hf1_x_cont : ContinuousOn (fun u => f_1 u x) I :=
+    hf1_cont.comp (continuousOn_id.prodMk continuousOn_const)
+      (fun u hu => ⟨Set.Ioo_subset_Icc_self hu, Set.Ioo_subset_Icc_self hx⟩)
   have hg'_cont : ContinuousOn g' I :=
-    (continuousOn_uncurry_fst (hf1_cont.comp continuous_swap.continuousOn
-      fun _ h => ⟨h.2, h.1⟩) (Set.Ioo_subset_Icc_self hx)).mono Set.Ioo_subset_Icc_self |>.sub
-      (bellmanDerivExpr_continuousOn hf_cont hf1_cont hW_cont hzero)
+    hf1_x_cont.sub (bellmanDerivExpr_continuousOn hf_cont hf1_cont hW_cont hzero)
   have hf12_nonneg_I_D : ∀ u ∈ I, ∀ t ∈ D, 0 ≤ f_12 u t := fun u hu t ht =>
     (continuousOn_sign_Icc_of_Ioo hlo_lt hf12_cont hu t ht).1
       fun w hw => (hf12_pos u hu w hw).le
@@ -1735,17 +1768,16 @@ theorem surplus_quasiconcave_of_logSupermodular {p : SearchParams} {f f_1 f_12 :
         ((continuousOn_uncurry_fst hf12_cont hy₀_D).mono
           (Set.Icc_subset_Icc hz_cut_lo.le hx.2.le))
         (fun t ht => hf12_nonneg_I_D y₀ hy₀_Ioo t ⟨hz_cut_lo.le.trans ht.1.le, ht.2.trans hx.2.le⟩)
-        ⟨(z_cut + x) / 2, ⟨by linarith, by linarith⟩,
-          hf12_pos y₀ hy₀_Ioo _ ⟨by linarith, by linarith⟩⟩
+        ⟨(z_cut + x) / 2, ⟨by linarith [hz_cut_x], by linarith [hz_cut_x]⟩,
+          hf12_pos y₀ hy₀_Ioo _ ⟨by linarith [hz_cut_lo, hz_cut_x], by linarith [hz_cut_x, hx.2]⟩⟩
     linarith
   set c₀ : ℝ := f_1 y₀ x - f_1 y₀ z_cut
   have h_diff_uc : UniformContinuousOn (fun q : ℝ × ℝ => f_1 q.1 x - f_1 q.1 q.2)
       (D ×ˢ Set.Icc lo z_cut) := by
     refine (isCompact_Icc.prod isCompact_Icc).uniformContinuousOn_of_continuous ?_
     have h1 : ContinuousOn (fun q : ℝ × ℝ => f_1 q.1 x) (D ×ˢ Set.Icc lo z_cut) :=
-      (continuousOn_uncurry_fst (hf1_cont.comp continuous_swap.continuousOn
-        fun _ h => ⟨h.2, h.1⟩) (Set.Ioo_subset_Icc_self hx)).comp
-        continuousOn_fst (fun _ h => h.1)
+      hf1_cont.comp (continuousOn_fst.prodMk continuousOn_const)
+        (fun q hq => ⟨hq.1, Set.Ioo_subset_Icc_self hx⟩)
     have h2 : ContinuousOn (fun q : ℝ × ℝ => f_1 q.1 q.2) (D ×ˢ Set.Icc lo z_cut) :=
       hf1_cont.mono (Set.prod_mono Subset.rfl (Set.Icc_subset_Icc le_rfl hz_cut_Ioo.2.le))
     exact h1.sub h2
@@ -1867,7 +1899,7 @@ theorem surplus_quasiconcave_of_logSupermodular {p : SearchParams} {f f_1 f_12 :
         ∫ z in My₀', (f_1 s_star x - f_1 s_star z) ∂μ +
           ∫ z in A', (f_1 s_star x - f_1 s_star z) ∂μ -
           ∫ z in B', (f_1 s_star x - f_1 s_star z) ∂μ := by
-    let ψ := fun z => f_1 s_star x - f_1 s_star z
+    let ψ : ℝ → ℝ := fun z => f_1 s_star x - f_1 s_star z
     have h1 : ∫ z in Ms, ψ z ∂μ = ∫ z in D, Ms.indicator ψ z ∂μ := by
       rw [setIntegral_indicator hMs_meas, Set.inter_eq_self_of_subset_right Set.inter_subset_right]
     have h2 : ∫ z in My₀', ψ z ∂μ = ∫ z in D, My₀'.indicator ψ z ∂μ := by
@@ -1883,12 +1915,18 @@ theorem surplus_quasiconcave_of_logSupermodular {p : SearchParams} {f f_1 f_12 :
       ext z
       by_cases hzs : z ∈ Ms <;> by_cases hzy : z ∈ My₀' <;>
         simp [Set.indicator, A', B', hzs, hzy]
+    have hMy₀'_int : IntegrableOn (fun z => My₀'.indicator ψ z) D μ :=
+      h_psi_int.indicator hMy₀'_meas
+    have hA'_int_i : IntegrableOn (fun z => A'.indicator ψ z) D μ :=
+      h_psi_int.indicator hA'_meas
+    have hB'_int_i : IntegrableOn (fun z => B'.indicator ψ z) D μ :=
+      h_psi_int.indicator hB'_meas
+    have h_add_int : IntegrableOn (fun z => My₀'.indicator ψ z + A'.indicator ψ z) D μ :=
+      hMy₀'_int.add hA'_int_i
     change ∫ z in Ms, ψ z ∂μ =
       ∫ z in My₀', ψ z ∂μ + ∫ z in A', ψ z ∂μ - ∫ z in B', ψ z ∂μ
-    rw [h1, h2, h3, h4, h_pt,
-      integral_sub ((h_psi_int.indicator hMy₀'_meas).add (h_psi_int.indicator hA'_meas))
-        (h_psi_int.indicator hB'_meas),
-      integral_add (h_psi_int.indicator hMy₀'_meas) (h_psi_int.indicator hA'_meas)]
+    rw [h1, h2, h3, h4, h_pt, integral_sub h_add_int hB'_int_i,
+      integral_add hMy₀'_int hA'_int_i]
   have h_B'_nonneg : 0 ≤ ∫ z in B', (f_1 s_star x - f_1 s_star z) ∂μ := by
     refine setIntegral_nonneg hB'_meas fun z hzB => ?_
     have hzD : z ∈ D := hzB.1.2
@@ -1988,7 +2026,7 @@ theorem surplus_quasiconcave_of_logSupermodular {p : SearchParams} {f f_1 f_12 :
               linarith [(abs_lt.1 h_uc).1, h_f1_zcut]
             have h_g'_u : g' u < c₀ / 4 := by
               have hg_lt := hδ₁b hu_Ioo hu_dist2
-              rw [hg'_y₀, Real.dist_zero_right, Real.norm_eq_abs] at hg_lt
+              rw [hg'_y₀, Real.dist_eq, sub_zero] at hg_lt
               exact (abs_lt.1 hg_lt).2
             rw [(hasDerivAt_surplus_fst hf_cont hf1_cont hf_deriv hW_cont hBell hu_Ioo hzD
               (hzero u hu_Ioo)).deriv]
@@ -2018,7 +2056,8 @@ theorem surplus_quasiconcave_of_logSupermodular {p : SearchParams} {f f_1 f_12 :
       have h_pos_diff : 0 < (surplus f W s_star z - surplus f W y₀' z) / (s_star - y₀') := by
         have h_neg_y : surplus f W y₀' z < 0 := by
           by_contra! h0; exact hzA.2 ⟨h0, hzD⟩
-        exact div_pos (by linarith [hzA.1.1]) (sub_pos.2 hy₀'_lt_s_star)
+        have hz_s : 0 ≤ surplus f W s_star z := hzA.1.1
+        exact div_pos (by linarith) (sub_pos.2 hy₀'_lt_s_star)
       have h_u₀_bound : f_1 u₀ x - f_1 u₀ z < g' s_star := by
         have h_lt : f_1 u₀ x - f_1 u₀ z < g' u₀ := by dsimp [g']; linarith [hu₀_slope, h_pos_diff]
         exact h_lt.trans_le (hs_star_max ⟨hy₀'_Z.1.1.trans hu₀_mem.1.le, hu₀_mem.2.le.trans hs_star_mem.2⟩)
@@ -2056,7 +2095,7 @@ theorem surplus_quasiconcave_of_logSupermodular {p : SearchParams} {f f_1 f_12 :
         hzD (Set.Ioo_subset_Icc_self hx) hzx.le
       have h_rhs_eq := f1_sub_eq_intervalIntegral hf1_cont hf12_cont hf1_deriv hu₀_Ioo
         hzD (Set.Ioo_subset_Icc_self hx) hzx.le
-      rw [h_lhs_eq, intervalIntegral.integral_mul_left, h_rhs_eq] at h_int_cmp
+      rw [← h_lhs_eq, intervalIntegral.integral_const_mul, ← h_rhs_eq] at h_int_cmp
       linarith
   have h_A'_int : ∫ z in A', (f_1 s_star x - f_1 s_star z) ∂μ ≤
       (2 * g' s_star) * μ.real A' := by
@@ -2064,36 +2103,45 @@ theorem surplus_quasiconcave_of_logSupermodular {p : SearchParams} {f f_1 f_12 :
     have h_const_fin : μ A' ≠ ⊤ :=
       (lt_of_le_of_lt (measure_mono h_sub_Icc) measure_Icc_lt_top).ne
     have h_mono := setIntegral_mono_on (h_psi_int.mono_set h_sub_Icc)
-      (integrableOn_const h_const_fin (by simp)) hA'_meas h_A'_bound
+      (integrableOn_const (C := 2 * g' s_star) (hs := h_const_fin)) hA'_meas h_A'_bound
     rwa [setIntegral_const, smul_eq_mul, mul_comm] at h_mono
   have h_A'_meas_lt : 2 * p.kappa * μ.real A' < p.r := by
     have hsd_tri : A' ⊆ symmDiff Ms My₀ ∪ symmDiff My₀ My₀' := fun z hz => by
       by_cases hzy : z ∈ My₀
-      · exact Or.inr (Or.inr ⟨hzy, hz.2⟩)
+      · exact Or.inr (Or.inl ⟨hzy, hz.2⟩)
       · exact Or.inl (Or.inl ⟨hz.1, hzy⟩)
     have h_sd_s : μ.real (symmDiff Ms My₀) < p.r / (4 * p.kappa) := by
       have h_dist : dist s_star y₀ < δ₃ := by
         rw [Real.dist_eq, abs_of_nonneg (sub_nonneg.2 hs_star_δ.1)]
         linarith [hs_star_δ.2, hδ_lt₃]
       have h_lt := hδ₃ (Set.Ioo_subset_Icc_self hs_star_Ioo) h_dist
-      simpa [Real.dist_eq, abs_of_nonneg ENNReal.toReal_nonneg] using h_lt
+      rw [Real.dist_eq, sub_zero, abs_of_nonneg (by unfold Measure.real; exact ENNReal.toReal_nonneg)]
+        at h_lt
+      exact h_lt
     have h_sd_y : μ.real (symmDiff My₀ My₀') < p.r / (4 * p.kappa) := by
-      have h_eq : symmDiff My₀ My₀' = symmDiff My₀' My₀ := symmDiff_comm _ _
       have h_dist : dist y₀' y₀ < δ₃ := by
         rw [Real.dist_eq, abs_of_nonneg (sub_nonneg.2 hy₀'_δ.1)]
         linarith [hy₀'_δ.2, hδ_lt₃]
       have h_lt := hδ₃ (Set.Ioo_subset_Icc_self hy₀'_Ioo) h_dist
-      rw [h_eq]
-      simpa [Real.dist_eq, abs_of_nonneg ENNReal.toReal_nonneg] using h_lt
+      rw [Real.dist_eq, sub_zero, abs_of_nonneg (by unfold Measure.real; exact ENNReal.toReal_nonneg),
+        symmDiff_comm] at h_lt
+      exact h_lt
+    have h_union_sub : symmDiff Ms My₀ ∪ symmDiff My₀ My₀' ⊆ D :=
+      Set.union_subset
+        (fun _ hz => by rcases hz with ⟨h, _⟩ | ⟨h, _⟩ <;> exact h.2)
+        (fun _ hz => by rcases hz with ⟨h, _⟩ | ⟨h, _⟩ <;> exact h.2)
+    have h_union_fin : μ (symmDiff Ms My₀ ∪ symmDiff My₀ My₀') ≠ ⊤ :=
+      (lt_of_le_of_lt (measure_mono h_union_sub) measure_Icc_lt_top).ne
     have h_sub_real : μ.real A' ≤ μ.real (symmDiff Ms My₀) + μ.real (symmDiff My₀ My₀') :=
-      (measureReal_mono hsd_tri).trans (measureReal_union_le _ _)
+      (measureReal_mono hsd_tri h_union_fin).trans (measureReal_union_le _ _)
     have h_sum_lt : μ.real A' < p.r / (2 * p.kappa) := by
       have hk : 0 < p.kappa := p.kappa_pos
       have : p.r / (4 * p.kappa) + p.r / (4 * p.kappa) = p.r / (2 * p.kappa) := by
         field_simp [hk.ne']; ring
       linarith
-    rw [mul_assoc, ← lt_div_iff₀' (mul_pos (by norm_num) p.kappa_pos)]
-    simpa [div_div] using h_sum_lt
+    have h_mul : μ.real A' * (2 * p.kappa) < p.r :=
+      (lt_div_iff₀ (mul_pos (by norm_num) p.kappa_pos)).1 h_sum_lt
+    linarith
   have h_main_eq : (p.r + p.kappa * μ.real Ms) * g' s_star =
       p.r * f_1 s_star x + p.kappa * ∫ z in Ms, (f_1 s_star x - f_1 s_star z) ∂μ := by
     unfold g' bellmanDerivExpr
@@ -2147,10 +2195,11 @@ theorem convexSections_of_logSupermodular {p : SearchParams} {f f_1 f_12 : ℝ �
     hf_deriv hf1_deriv hf1_pos hf12_pos hf1_lspm hf12_lspm hW_cont hBell hzero
   intro x hx
   rw [Set.ordConnected_iff]
-  intro y₁ hy₁ y₂ hy₂ hy₁₂ z hz
-  exact ⟨(min_le_iff.2 (Or.inl le_rfl) |>.trans' (min_le_min hy₁.1 hy₂.1)).trans
-      (hqc x hx y₁ hy₁.2 y₂ hy₂.2 z hz),
-    Set.Icc_subset_Icc hy₁.2.1 hy₂.2.2 hz⟩
+  rintro y₁ ⟨hy₁M, hy₁D⟩ y₂ ⟨hy₂M, hy₂D⟩ hy₁₂ z hz
+  have h1 : 0 ≤ surplus f W x y₁ := hy₁M
+  have h2 : 0 ≤ surplus f W x y₂ := hy₂M
+  refine ⟨?_, Set.Icc_subset_Icc hy₁D.1 hy₂D.2 hz⟩
+  exact (le_min h1 h2).trans (hqc x hx y₁ hy₁D y₂ hy₂D z hz)
 
 /-- **Theorem 1 (Strict Single-Crossing Variant via `quasiconcave_of_deriv_single_crossing`)**:
 When `u ↦ f_12 u x / f_1 u x` is strictly increasing on `(lo, hi)` and zero-surplus boundaries
@@ -2220,7 +2269,8 @@ theorem surplus_quasiconcave_of_strict_logSupermodular {p : SearchParams} {f f_1
     have htD : t ∈ D := Set.Ioo_subset_Icc_self (hIoo_sub_I t ht)
     have hy₀D : y₀ ∈ D := Set.Ioo_subset_Icc_self hy₀
     ext z
-    constructor <;> intro ⟨hzS, hzD⟩
+    simp only [Set.mem_inter_iff, mem_matchingSection, mem_matchingSet]
+    constructor <;> rintro ⟨hzS, hzD⟩
     · refine ⟨?_, hzD⟩
       have h_dist : dist (t, z) (y₀, z) < δ_uc := by
         rw [Prod.dist_eq, dist_self, Real.dist_eq, max_eq_left (abs_nonneg _)]
@@ -2230,9 +2280,10 @@ theorem surplus_quasiconcave_of_strict_logSupermodular {p : SearchParams} {f f_1
       rw [Real.dist_eq] at h_diff
       have h_abs := hz_min hzD
       dsimp [ε₀] at h_diff h_abs
+      have h_lt := (abs_lt.1 h_diff).2
       rcases lt_or_gt_of_ne (hno_z z hzD) with hneg | hpos
       · have : |surplus f W y₀ z| = - surplus f W y₀ z := abs_of_neg hneg
-        linarith [(abs_lt.1 h_diff).2]
+        linarith
       · exact hpos.le
     · refine ⟨?_, hzD⟩
       have h_dist : dist (t, z) (y₀, z) < δ_uc := by
@@ -2243,9 +2294,10 @@ theorem surplus_quasiconcave_of_strict_logSupermodular {p : SearchParams} {f f_1
       rw [Real.dist_eq] at h_diff
       have h_abs := hz_min hzD
       dsimp [ε₀] at h_diff h_abs
-      have h_pos_y₀ : surplus f W y₀ z ≥ ε₀ := by
+      have h_pos_y₀ : |surplus f W y₀ z_min| ≤ surplus f W y₀ z := by
         rwa [abs_of_nonneg hzS] at h_abs
-      linarith [(abs_lt.1 h_diff).1]
+      have h_gt := (abs_lt.1 h_diff).1
+      linarith
   have hM_meas_y₀ : MeasurableSet (matchingSection (matchingSet f W) y₀ ∩ D) :=
     measurableSet_matchingSection_inter f W
       (continuousOn_uncurry_fst hf_cont (Set.Ioo_subset_Icc_self hy₀)) hW_cont
@@ -2271,7 +2323,7 @@ theorem surplus_quasiconcave_of_strict_logSupermodular {p : SearchParams} {f f_1
     have hc_int : IntegrableOn (fun _ : ℝ => f_1 y₀ x) (matchingSection (matchingSet f W) y₀ ∩ D) μ :=
       integrableOn_const hM_fin_y₀ (by simp)
     rw [integral_sub hf1_int hc_int, setIntegral_const, smul_eq_mul, div_mul_eq_mul_div,
-      eq_div_iff p.kappa_pos.ne']
+      div_eq_iff p.kappa_pos.ne']
     linarith
   refine ⟨δ, hδ_pos, fun t ht => ?_, fun t ht => ?_⟩
   · have ht_I : t ∈ I := hIoo_sub_I t ⟨ht.1, ht.2.trans (by linarith)⟩
@@ -2314,17 +2366,14 @@ theorem surplus_quasiconcave_of_strict_logSupermodular {p : SearchParams} {f f_1
       rwa [div_lt_div_iff₀ hf1_t_pos hf1_y_pos] at h_str
     have h_contra : (p.r / p.kappa) * f_1 y₀ x < c_t * f_12 y₀ x := by
       dsimp [c_t]
-      rw [mul_assoc, div_mul_div_comm, div_lt_div_iff₀ p.kappa_pos
-        (mul_pos p.kappa_pos hf12_tx_pos)]
-      have h1 : p.r * f_1 y₀ x * (p.kappa * f_12 t x) = p.r * p.kappa * (f_12 t x * f_1 y₀ x) := by
-        ring
-      have h2 : p.r * (f_1 t x * f_12 y₀ x) * p.kappa = p.r * p.kappa * (f_12 y₀ x * f_1 t x) := by
-        ring
-      rw [h1, h2]
-      exact mul_lt_mul_of_pos_left h_mul (mul_pos p.hr p.kappa_pos)
+      have hdiv : f_1 y₀ x < (f_1 t x / f_12 t x) * f_12 y₀ x := by
+        rw [div_mul_eq_mul_div, lt_div_iff₀ hf12_tx_pos, mul_comm (f_1 y₀ x), mul_comm (f_1 t x)]
+        exact h_mul
+      rw [mul_assoc]
+      exact mul_lt_mul_of_pos_left hdiv (div_pos p.hr p.kappa_pos)
     linarith
-  · have ht_I : t ∈ I := hIoo_sub_I t ⟨(by linarith : y₀ - δ < t), ht.2⟩
-    have hMt := hM_const t ⟨(by linarith : y₀ - δ < t), ht.2⟩
+  · have ht_I : t ∈ I := hIoo_sub_I t ⟨by linarith [ht.1, hδ_pos], ht.2⟩
+    have hMt := hM_const t ⟨by linarith [ht.1, hδ_pos], ht.2⟩
     set c_y : ℝ := (p.r / p.kappa) * (f_1 y₀ x / f_12 y₀ x)
     have hf12_yx_pos : 0 < f_12 y₀ x := hf12_pos y₀ hy₀ x hx
     have hc_y_nonneg : 0 ≤ c_y :=
@@ -2345,14 +2394,11 @@ theorem surplus_quasiconcave_of_strict_logSupermodular {p : SearchParams} {f f_1
       rwa [div_lt_div_iff₀ hf1_y_pos hf1_t_pos] at h_str
     have h_lt : (p.r / p.kappa) * f_1 t x < c_y * f_12 t x := by
       dsimp [c_y]
-      rw [mul_assoc, div_mul_div_comm, div_lt_div_iff₀ p.kappa_pos
-        (mul_pos p.kappa_pos hf12_yx_pos)]
-      have h1 : p.r * f_1 t x * (p.kappa * f_12 y₀ x) = p.r * p.kappa * (f_12 y₀ x * f_1 t x) := by
-        ring
-      have h2 : p.r * (f_1 y₀ x * f_12 t x) * p.kappa = p.r * p.kappa * (f_12 t x * f_1 y₀ x) := by
-        ring
-      rw [h1, h2]
-      exact mul_lt_mul_of_pos_left h_mul (mul_pos p.hr p.kappa_pos)
+      have hdiv : f_1 t x < (f_1 y₀ x / f_12 y₀ x) * f_12 t x := by
+        rw [div_mul_eq_mul_div, lt_div_iff₀ hf12_yx_pos, mul_comm (f_1 t x), mul_comm (f_1 y₀ x)]
+        exact h_mul
+      rw [mul_assoc]
+      exact mul_lt_mul_of_pos_left hdiv (div_pos p.hr p.kappa_pos)
     have h_int_gt : (p.r / p.kappa) * f_1 t x <
         ∫ z in matchingSection (matchingSet f W) t ∩ D, (f_1 t z - f_1 t x) ∂μ := by
       rw [hMt]
@@ -2368,7 +2414,6 @@ theorem surplus_quasiconcave_of_strict_logSupermodular {p : SearchParams} {f f_1
         (by simp)
     rw [integral_sub hf1_int hc_int, setIntegral_const, smul_eq_mul, div_mul_eq_mul_div,
       div_lt_iff₀ p.kappa_pos] at h_int_gt
-    dsimp [g']
     unfold bellmanDerivExpr
     rw [sub_lt_zero, lt_div_iff₀ hden_pos]
     linarith
@@ -2446,10 +2491,11 @@ theorem surplus_quasiconcave_of_logSubmodular {p : SearchParams} {f f_1 f_12 : �
       filter_upwards [isOpen_Ioo.mem_nhds hy₀_Ioo₁₂] with t ht
       exact hy₀_val.symm ▸ hy_m_min (Set.Ioo_subset_Icc_self ht)
     exact hmin.hasDerivAt_eq_zero (hg'_deriv y₀ hy₀_Ioo)
+  have hf1_x_cont : ContinuousOn (fun u => f_1 u x) I :=
+    hf1_cont.comp (continuousOn_id.prodMk continuousOn_const)
+      (fun u hu => ⟨Set.Ioo_subset_Icc_self hu, Set.Ioo_subset_Icc_self hx⟩)
   have hg'_cont : ContinuousOn g' I :=
-    (continuousOn_uncurry_fst (hf1_cont.comp continuous_swap.continuousOn
-      fun _ h => ⟨h.2, h.1⟩) (Set.Ioo_subset_Icc_self hx)).mono Set.Ioo_subset_Icc_self |>.sub
-      (bellmanDerivExpr_continuousOn hf_cont hf1_cont hW_cont hzero)
+    hf1_x_cont.sub (bellmanDerivExpr_continuousOn hf_cont hf1_cont hW_cont hzero)
   have hf12_nonpos_I_D : ∀ u ∈ I, ∀ t ∈ D, f_12 u t ≤ 0 := fun u hu t ht =>
     (continuousOn_sign_Icc_of_Ioo hlo_lt hf12_cont hu t ht).2
       fun w hw => (hf12_neg u hu w hw).le
@@ -2466,17 +2512,16 @@ theorem surplus_quasiconcave_of_logSubmodular {p : SearchParams} {f f_1 f_12 : �
         ((continuousOn_uncurry_fst hf12_cont hy₀_D).neg.mono
           (Set.Icc_subset_Icc hx.1.le hz_cut_hi.le))
         (fun t ht => neg_nonneg.2 (hf12_nonpos_I_D y₀ hy₀_Ioo t ⟨hx.1.le.trans ht.1.le, ht.2.trans hz_cut_hi.le⟩))
-        ⟨(x + z_cut) / 2, ⟨by linarith, by linarith⟩,
-          neg_pos.2 (hf12_neg y₀ hy₀_Ioo _ ⟨by linarith, by linarith⟩)⟩
-    linarith
+        ⟨(x + z_cut) / 2, ⟨by linarith [hz_cut_x], by linarith [hz_cut_x]⟩,
+          neg_pos.2 (hf12_neg y₀ hy₀_Ioo _ ⟨by linarith [hx.1, hz_cut_x], by linarith [hz_cut_x, hz_cut_hi]⟩)⟩
+    linarith [h_eq, h_neg]
   set c₀ : ℝ := f_1 y₀ x - f_1 y₀ z_cut
   have h_diff_uc : UniformContinuousOn (fun q : ℝ × ℝ => f_1 q.1 x - f_1 q.1 q.2)
       (D ×ˢ Set.Icc z_cut hi) := by
     refine (isCompact_Icc.prod isCompact_Icc).uniformContinuousOn_of_continuous ?_
     have h1 : ContinuousOn (fun q : ℝ × ℝ => f_1 q.1 x) (D ×ˢ Set.Icc z_cut hi) :=
-      (continuousOn_uncurry_fst (hf1_cont.comp continuous_swap.continuousOn
-        fun _ h => ⟨h.2, h.1⟩) (Set.Ioo_subset_Icc_self hx)).comp
-        continuousOn_fst (fun _ h => h.1)
+      hf1_cont.comp (continuousOn_fst.prodMk continuousOn_const)
+        (fun q hq => ⟨hq.1, Set.Ioo_subset_Icc_self hx⟩)
     have h2 : ContinuousOn (fun q : ℝ × ℝ => f_1 q.1 q.2) (D ×ˢ Set.Icc z_cut hi) :=
       hf1_cont.mono (Set.prod_mono Subset.rfl (Set.Icc_subset_Icc hz_cut_Ioo.1.le le_rfl))
     exact h1.sub h2
@@ -2615,12 +2660,18 @@ theorem surplus_quasiconcave_of_logSubmodular {p : SearchParams} {f f_1 f_12 : �
       ext z
       by_cases hzs : z ∈ Ms <;> by_cases hzy : z ∈ My₀' <;>
         simp [Set.indicator, A', B', hzs, hzy]
+    have hMy₀'_int : IntegrableOn (fun z => My₀'.indicator ψ z) D μ :=
+      h_psi_int.indicator hMy₀'_meas
+    have hA'_int_i : IntegrableOn (fun z => A'.indicator ψ z) D μ :=
+      h_psi_int.indicator hA'_meas
+    have hB'_int_i : IntegrableOn (fun z => B'.indicator ψ z) D μ :=
+      h_psi_int.indicator hB'_meas
+    have h_add_int : IntegrableOn (fun z => My₀'.indicator ψ z + A'.indicator ψ z) D μ :=
+      hMy₀'_int.add hA'_int_i
     change ∫ z in Ms, ψ z ∂μ =
       ∫ z in My₀', ψ z ∂μ + ∫ z in A', ψ z ∂μ - ∫ z in B', ψ z ∂μ
-    rw [h1, h2, h3, h4, h_pt,
-      integral_sub ((h_psi_int.indicator hMy₀'_meas).add (h_psi_int.indicator hA'_meas))
-        (h_psi_int.indicator hB'_meas),
-      integral_add (h_psi_int.indicator hMy₀'_meas) (h_psi_int.indicator hA'_meas)]
+    rw [h1, h2, h3, h4, h_pt, integral_sub h_add_int hB'_int_i,
+      integral_add hMy₀'_int hA'_int_i]
   have h_B'_nonneg : 0 ≤ ∫ z in B', (f_1 s_star x - f_1 s_star z) ∂μ := by
     refine setIntegral_nonneg hB'_meas fun z hzB => ?_
     have hzD : z ∈ D := hzB.1.2
@@ -2659,27 +2710,25 @@ theorem surplus_quasiconcave_of_logSubmodular {p : SearchParams} {f f_1 f_12 : �
           s_star (right_mem_Icc.2 hy₀'_lt_s_star.le) hy₀'_lt_s_star.le
         linarith
       exact hzB.2 ⟨hzB.1.1.trans h_mon, hzD⟩
-    rw [sub_nonneg, ← neg_nonneg]
     have h_eq := f1_sub_eq_intervalIntegral hf1_cont hf12_cont hf1_deriv hs_star_Ioo
       (Set.Ioo_subset_Icc_self hx) hzD hxz.le
     have h_le0 : f_1 s_star z - f_1 s_star x ≤ 0 := by
       rw [h_eq, intervalIntegral.integral_of_le hxz.le]
       exact setIntegral_nonpos measurableSet_Ioc fun t ht =>
         hf12_nonpos_I_D s_star hs_star_Ioo t ⟨hx.1.le.trans ht.1.le, ht.2.trans hzD.2⟩
-    linarith
+    linarith [h_le0]
   have h_A'_bound : ∀ z ∈ A', f_1 s_star x - f_1 s_star z ≤ 2 * g' s_star := by
     intro z hzA
     have hzD : z ∈ D := hzA.1.2
     by_cases hzx : z ≤ x
     · have hle0 : f_1 s_star x - f_1 s_star z ≤ 0 := by
-        rw [sub_nonpos, ← neg_nonneg]
         have h_eq := f1_sub_eq_intervalIntegral hf1_cont hf12_cont hf1_deriv hs_star_Ioo
           hzD (Set.Ioo_subset_Icc_self hx) hzx
         have h_pos : 0 ≤ - (f_1 s_star x - f_1 s_star z) := by
           rw [h_eq, intervalIntegral.integral_of_le hzx, ← integral_neg]
           exact setIntegral_nonneg measurableSet_Ioc fun t ht =>
             neg_nonneg.2 (hf12_nonpos_I_D s_star hs_star_Ioo t ⟨hzD.1.trans ht.1.le, ht.2.trans hx.2.le⟩)
-        linarith
+        linarith [h_pos]
       exact hle0.trans (by linarith [hs_star_pos])
     · push Not at hzx
       have hz_lt_cut : z < z_cut := by
@@ -2726,7 +2775,7 @@ theorem surplus_quasiconcave_of_logSubmodular {p : SearchParams} {f f_1 f_12 : �
               linarith [(abs_lt.1 h_uc).1, h_f1_zcut]
             have h_g'_u : g' u < c₀ / 4 := by
               have hg_lt := hδ₁b hu_Ioo hu_dist2
-              rw [hg'_y₀, Real.dist_zero_right, Real.norm_eq_abs] at hg_lt
+              rw [hg'_y₀, Real.dist_eq, sub_zero] at hg_lt
               exact (abs_lt.1 hg_lt).2
             rw [(hasDerivAt_surplus_fst hf_cont hf1_cont hf_deriv hW_cont hBell hu_Ioo hzD
               (hzero u hu_Ioo)).deriv]
@@ -2756,7 +2805,8 @@ theorem surplus_quasiconcave_of_logSubmodular {p : SearchParams} {f f_1 f_12 : �
       have h_pos_diff : 0 < (surplus f W s_star z - surplus f W y₀' z) / (s_star - y₀') := by
         have h_neg_y : surplus f W y₀' z < 0 := by
           by_contra! h0; exact hzA.2 ⟨h0, hzD⟩
-        exact div_pos (by linarith [hzA.1.1]) (sub_pos.2 hy₀'_lt_s_star)
+        have hz_s : 0 ≤ surplus f W s_star z := hzA.1.1
+        exact div_pos (by linarith) (sub_pos.2 hy₀'_lt_s_star)
       have h_u₀_bound : f_1 u₀ x - f_1 u₀ z < g' s_star := by
         have h_lt : f_1 u₀ x - f_1 u₀ z < g' u₀ := by dsimp [g']; linarith [hu₀_slope, h_pos_diff]
         exact h_lt.trans_le (hs_star_max ⟨hy₀'_Z.1.1.trans hu₀_mem.1.le, hu₀_mem.2.le.trans hs_star_mem.2⟩)
@@ -2794,8 +2844,8 @@ theorem surplus_quasiconcave_of_logSubmodular {p : SearchParams} {f f_1 f_12 : �
         (Set.Ioo_subset_Icc_self hx) hzD hzx.le
       have h_rhs_eq := f1_sub_eq_intervalIntegral hf1_cont hf12_cont hf1_deriv hu₀_Ioo
         (Set.Ioo_subset_Icc_self hx) hzD hzx.le
-      rw [intervalIntegral.integral_neg, h_lhs_eq, intervalIntegral.integral_mul_left,
-        intervalIntegral.integral_neg, h_rhs_eq] at h_int_cmp
+      rw [intervalIntegral.integral_neg, ← h_lhs_eq, intervalIntegral.integral_const_mul,
+        intervalIntegral.integral_neg, ← h_rhs_eq] at h_int_cmp
       linarith
   have h_A'_int : ∫ z in A', (f_1 s_star x - f_1 s_star z) ∂μ ≤
       (2 * g' s_star) * μ.real A' := by
@@ -2803,19 +2853,21 @@ theorem surplus_quasiconcave_of_logSubmodular {p : SearchParams} {f f_1 f_12 : �
     have h_const_fin : μ A' ≠ ⊤ :=
       (lt_of_le_of_lt (measure_mono h_sub_Icc) measure_Icc_lt_top).ne
     have h_mono := setIntegral_mono_on (h_psi_int.mono_set h_sub_Icc)
-      (integrableOn_const h_const_fin (by simp)) hA'_meas h_A'_bound
+      (integrableOn_const (C := 2 * g' s_star) (hs := h_const_fin)) hA'_meas h_A'_bound
     rwa [setIntegral_const, smul_eq_mul, mul_comm] at h_mono
   have h_A'_meas_lt : 2 * p.kappa * μ.real A' < p.r := by
     have hsd_tri : A' ⊆ symmDiff Ms My₀ ∪ symmDiff My₀ My₀' := fun z hz => by
       by_cases hzy : z ∈ My₀
-      · exact Or.inr (Or.inr ⟨hzy, hz.2⟩)
+      · exact Or.inr (Or.inl ⟨hzy, hz.2⟩)
       · exact Or.inl (Or.inl ⟨hz.1, hzy⟩)
     have h_sd_s : μ.real (symmDiff Ms My₀) < p.r / (4 * p.kappa) := by
       have h_dist : dist s_star y₀ < δ₃ := by
         rw [Real.dist_eq, abs_of_nonneg (sub_nonneg.2 hs_star_δ.1)]
         linarith [hs_star_δ.2, hδ_lt₃]
       have h_lt := hδ₃ (Set.Ioo_subset_Icc_self hs_star_Ioo) h_dist
-      simpa [Real.dist_eq, abs_of_nonneg ENNReal.toReal_nonneg] using h_lt
+      rw [Real.dist_eq, sub_zero,
+        abs_of_nonneg (by unfold Measure.real; exact ENNReal.toReal_nonneg)] at h_lt
+      exact h_lt
     have h_sd_y : μ.real (symmDiff My₀ My₀') < p.r / (4 * p.kappa) := by
       have h_eq : symmDiff My₀ My₀' = symmDiff My₀' My₀ := symmDiff_comm _ _
       have h_dist : dist y₀' y₀ < δ₃ := by
@@ -2823,16 +2875,28 @@ theorem surplus_quasiconcave_of_logSubmodular {p : SearchParams} {f f_1 f_12 : �
         linarith [hy₀'_δ.2, hδ_lt₃]
       have h_lt := hδ₃ (Set.Ioo_subset_Icc_self hy₀'_Ioo) h_dist
       rw [h_eq]
-      simpa [Real.dist_eq, abs_of_nonneg ENNReal.toReal_nonneg] using h_lt
+      rw [Real.dist_eq, sub_zero,
+        abs_of_nonneg (by unfold Measure.real; exact ENNReal.toReal_nonneg)] at h_lt
+      exact h_lt
+    have h_union_sub : symmDiff Ms My₀ ∪ symmDiff My₀ My₀' ⊆ D := by
+      intro z hz
+      rcases hz with (⟨hzs, _⟩ | ⟨hzy, _⟩) | (⟨hzy, _⟩ | ⟨hzy', _⟩)
+      · exact hzs.2
+      · exact hzy.2
+      · exact hzy.2
+      · exact hzy'.2
+    have h_union_fin : μ (symmDiff Ms My₀ ∪ symmDiff My₀ My₀') ≠ ⊤ :=
+      (lt_of_le_of_lt (measure_mono h_union_sub) measure_Icc_lt_top).ne
     have h_sub_real : μ.real A' ≤ μ.real (symmDiff Ms My₀) + μ.real (symmDiff My₀ My₀') :=
-      (measureReal_mono hsd_tri).trans (measureReal_union_le _ _)
+      (measureReal_mono hsd_tri h_union_fin).trans (measureReal_union_le _ _)
     have h_sum_lt : μ.real A' < p.r / (2 * p.kappa) := by
       have hk : 0 < p.kappa := p.kappa_pos
       have : p.r / (4 * p.kappa) + p.r / (4 * p.kappa) = p.r / (2 * p.kappa) := by
         field_simp [hk.ne']; ring
       linarith
-    rw [mul_assoc, ← lt_div_iff₀' (mul_pos (by norm_num) p.kappa_pos)]
-    simpa [div_div] using h_sum_lt
+    have h_mul : μ.real A' * (2 * p.kappa) < p.r :=
+      (lt_div_iff₀ (mul_pos (by norm_num) p.kappa_pos)).1 h_sum_lt
+    linarith
   have h_main_eq : (p.r + p.kappa * μ.real Ms) * g' s_star =
       p.r * f_1 s_star x + p.kappa * ∫ z in Ms, (f_1 s_star x - f_1 s_star z) ∂μ := by
     unfold g' bellmanDerivExpr
@@ -2842,8 +2906,8 @@ theorem surplus_quasiconcave_of_logSubmodular {p : SearchParams} {f f_1 f_12 : �
         (continuousOn_uncurry_fst hf1_cont (Set.Ioo_subset_Icc_self hs_star_Ioo))).mono_set
         Set.inter_subset_right
     have hc_int : IntegrableOn (fun _ : ℝ => f_1 s_star x) Ms μ :=
-      integrableOn_const (lt_of_le_of_lt (measure_mono Set.inter_subset_right) measure_Icc_lt_top).ne
-        (by simp)
+      integrableOn_const (C := f_1 s_star x)
+        (hs := (lt_of_le_of_lt (measure_mono Set.inter_subset_right) measure_Icc_lt_top).ne)
     rw [mul_sub, mul_div_cancel₀ _ hden_pos.ne', integral_sub hc_int hf1_int,
       setIntegral_const, smul_eq_mul]
     ring
@@ -2886,9 +2950,1200 @@ theorem convexSections_of_logSubmodular {p : SearchParams} {f f_1 f_12 : ℝ →
     hf_deriv hf1_deriv hf1_pos hf12_neg hf1_lsub hf12_lsub hW_cont hBell hzero
   intro x hx
   rw [Set.ordConnected_iff]
-  intro y₁ hy₁ y₂ hy₂ hy₁₂ z hz
-  exact ⟨(min_le_iff.2 (Or.inl le_rfl) |>.trans' (min_le_min hy₁.1 hy₂.1)).trans
-      (hqc x hx y₁ hy₁.2 y₂ hy₂.2 z hz),
-    Set.Icc_subset_Icc hy₁.2.1 hy₂.2.2 hz⟩
+  rintro y₁ ⟨hy₁M, hy₁D⟩ y₂ ⟨hy₂M, hy₂D⟩ hy₁₂ z hz
+  have h1 : 0 ≤ surplus f W x y₁ := hy₁M
+  have h2 : 0 ≤ surplus f W x y₂ := hy₂M
+  refine ⟨?_, Set.Icc_subset_Icc hy₁D.1 hy₂D.2 hz⟩
+  exact (le_min h1 h2).trans (hqc x hx y₁ hy₁D y₂ hy₂D z hz)
+
+/-!
+## 6. Theorem 2: Sufficient Conditions for PAM and NAM
+
+When `f`, `f₁`, and `f₁₂` are positive and log-supermodular on `(lo, hi)`, Proposition 2 +
+Theorem 1 (`convexSections_of_logSupermodular`) combine with a diagonal self-matching argument
+(`equilibrium_hasDiagonal_of_logSupermodular`) to show that any continuous Bellman solution
+induces a lattice-PAM matching set with monotone matching boundaries `a ≤ b`
+(`pam_of_logSupermodular`).
+
+Analogously, under log-submodularity (`0 < f`, `0 < f₁`, `f₁₂ < 0`, with `f₁` and `-f₁₂`
+log-submodular on `(lo, hi)`), convex matching sections (`convexSections_of_logSubmodular`)
+plus a direct Bellman upper-bound argument give antitone lower and upper matching boundaries
+and `IsAntiLatticeNAMOn` (`nam_of_logSubmodular`).
+-/
+
+private lemma logSupermodularOn_Icc_of_Ioo
+    {g : ℝ → ℝ → ℝ} {lo hi : ℝ} (hlo : lo ≤ hi)
+    (hg_cont : ContinuousOn (Function.uncurry g) (Set.Icc lo hi ×ˢ Set.Icc lo hi))
+    (hg_nonneg : ∀ x ∈ Set.Icc lo hi, ∀ y ∈ Set.Icc lo hi, 0 ≤ g x y)
+    (hg_lspm : LogSupermodularOn g (Set.Ioo lo hi) (Set.Ioo lo hi)) :
+    LogSupermodularOn g (Set.Icc lo hi) (Set.Icc lo hi) := by
+  refine ⟨hg_nonneg, ?_⟩
+  rcases eq_or_lt_of_le hlo with rfl | hlo_lt
+  · intro x₁ x₂ hx₁ hx₂ _ y₁ y₂ hy₁ hy₂ _
+    have hx₁e : x₁ = lo := le_antisymm hx₁.2 hx₁.1
+    have hx₂e : x₂ = lo := le_antisymm hx₂.2 hx₂.1
+    have hy₁e : y₁ = lo := le_antisymm hy₁.2 hy₁.1
+    have hy₂e : y₂ = lo := le_antisymm hy₂.2 hy₂.1
+    subst hx₁e; subst hx₂e; subst hy₁e; subst hy₂e
+    exact le_rfl
+  · let ε : ℕ → ℝ := fun n => (hi - lo) / ((n : ℝ) + 3)
+    let clamp : ℝ → ℕ → ℝ := fun t n => max (lo + ε n) (min (hi - ε n) t)
+    have hε_pos : ∀ n : ℕ, 0 < ε n := fun n =>
+      div_pos (sub_pos.2 hlo_lt) (by positivity)
+    have hε_lt : ∀ n : ℕ, ε n < (hi - lo) / 2 := fun n => by
+      dsimp [ε]
+      exact div_lt_div_of_pos_left (sub_pos.2 hlo_lt) (by positivity) (by linarith)
+    have hclamp_Ioo : ∀ t (n : ℕ), clamp t n ∈ Set.Ioo lo hi := fun t n => by
+      have h1 : 0 < ε n := hε_pos n
+      have h2 : ε n < (hi - lo) / 2 := hε_lt n
+      have h_lo_hi : lo + ε n < hi - ε n := by linarith
+      refine ⟨lt_of_lt_of_le (by linarith) (le_max_left _ _), ?_⟩
+      exact max_lt (by linarith) (lt_of_le_of_lt (min_le_left _ _) (by linarith))
+    have hclamp_mono : ∀ {t₁ t₂ : ℝ} (n : ℕ), t₁ ≤ t₂ → clamp t₁ n ≤ clamp t₂ n :=
+      fun n h => max_le_max_left _ (min_le_min_left _ h)
+    have hε_lim : Tendsto ε atTop (𝓝 0) :=
+      Filter.Tendsto.const_div_atTop
+        (Filter.tendsto_atTop_add_const_right _ 3 tendsto_natCast_atTop_atTop) (hi - lo)
+    have hclamp_lim : ∀ t ∈ Set.Icc lo hi, Tendsto (fun n => clamp t n) atTop (𝓝 t) := by
+      intro t ht
+      have h_lo_lim : Tendsto (fun n => lo + ε n) atTop (𝓝 lo) := by
+        simpa using tendsto_const_nhds.add hε_lim
+      have h_hi_lim : Tendsto (fun n => hi - ε n) atTop (𝓝 hi) := by
+        simpa using tendsto_const_nhds.sub hε_lim
+      have h_lim := h_lo_lim.max (h_hi_lim.min (tendsto_const_nhds (x := t)))
+      simpa [clamp, min_eq_right ht.2, max_eq_right ht.1] using h_lim
+    have hg_lim : ∀ u ∈ Set.Icc lo hi, ∀ v ∈ Set.Icc lo hi,
+        Tendsto (fun n => g (clamp u n) (clamp v n)) atTop (𝓝 (g u v)) := by
+      intro u hu v hv
+      have h_uv : Tendsto (fun n => (clamp u n, clamp v n)) atTop (𝓝 (u, v)) :=
+        (hclamp_lim u hu).prodMk_nhds (hclamp_lim v hv)
+      have h_cont_at : ContinuousWithinAt (Function.uncurry g)
+          (Set.Icc lo hi ×ˢ Set.Icc lo hi) (u, v) := hg_cont (u, v) ⟨hu, hv⟩
+      change Tendsto (Function.uncurry g ∘ fun n => (clamp u n, clamp v n)) atTop
+        (𝓝 (Function.uncurry g (u, v)))
+      refine h_cont_at.tendsto.comp ?_
+      rw [tendsto_nhdsWithin_iff]
+      refine ⟨h_uv, Eventually.of_forall fun n =>
+        ⟨Set.Ioo_subset_Icc_self (hclamp_Ioo u n), Set.Ioo_subset_Icc_self (hclamp_Ioo v n)⟩⟩
+    intro x₁ x₂ hx₁ hx₂ hx₁₂ y₁ y₂ hy₁ hy₂ hy₁₂
+    have h_lhs : Tendsto (fun n => g (clamp x₁ n) (clamp y₂ n) * g (clamp x₂ n) (clamp y₁ n))
+        atTop (𝓝 (g x₁ y₂ * g x₂ y₁)) :=
+      (hg_lim x₁ hx₁ y₂ hy₂).mul (hg_lim x₂ hx₂ y₁ hy₁)
+    have h_rhs : Tendsto (fun n => g (clamp x₁ n) (clamp y₁ n) * g (clamp x₂ n) (clamp y₂ n))
+        atTop (𝓝 (g x₁ y₁ * g x₂ y₂)) :=
+      (hg_lim x₁ hx₁ y₁ hy₁).mul (hg_lim x₂ hx₂ y₂ hy₂)
+    exact le_of_tendsto_of_tendsto' h_lhs h_rhs fun n =>
+      hg_lspm.2 (hclamp_Ioo x₁ n) (hclamp_Ioo x₂ n) (hclamp_mono n hx₁₂)
+        (hclamp_Ioo y₁ n) (hclamp_Ioo y₂ n) (hclamp_mono n hy₁₂)
+
+private lemma hasIncreasingDifferencesOn_Icc_of_deriv_nonneg
+    {f f_1 f_12 : ℝ → ℝ → ℝ} {lo hi : ℝ}
+    (hf_cont : ContinuousOn (Function.uncurry f) (Set.Icc lo hi ×ˢ Set.Icc lo hi))
+    (hf1_cont : ContinuousOn (Function.uncurry f_1) (Set.Icc lo hi ×ˢ Set.Icc lo hi))
+    (hf_deriv : ∀ t ∈ Set.Ioo lo hi, ∀ y ∈ Set.Icc lo hi,
+      HasDerivAt (fun s => f s y) (f_1 t y) t)
+    (hf1_deriv : ∀ t ∈ Set.Ioo lo hi, ∀ u ∈ Set.Ioo lo hi,
+      HasDerivAt (fun y => f_1 u y) (f_12 u t) t)
+    (hf12_nonneg : ∀ u ∈ Set.Ioo lo hi, ∀ t ∈ Set.Ioo lo hi, 0 ≤ f_12 u t) :
+    HasIncreasingDifferencesOn f (Set.Icc lo hi) (Set.Icc lo hi) := by
+  intro x₁ x₂ hx₁ hx₂ hx₁₂ y₁ y₂ hy₁ hy₂ hy₁₂
+  let D := Set.Icc lo hi
+  let I := Set.Ioo lo hi
+  have hf1_snd_mono : ∀ t ∈ I, MonotoneOn (fun y => f_1 t y) D := by
+    intro t ht
+    refine monotoneOn_of_deriv_nonneg (convex_Icc lo hi) ?_ ?_ ?_
+    · exact hf1_cont.comp (continuousOn_const.prodMk continuousOn_id)
+        fun y hy => ⟨Set.Ioo_subset_Icc_self ht, hy⟩
+    · intro u hu
+      rw [interior_Icc] at hu
+      exact (hf1_deriv u hu t ht).differentiableAt.differentiableWithinAt
+    · intro u hu
+      rw [interior_Icc] at hu
+      rw [(hf1_deriv u hu t ht).deriv]
+      exact hf12_nonneg t ht u hu
+  let φ : ℝ → ℝ := fun x => f x y₂ - f x y₁
+  have hφ_mono : MonotoneOn φ D := by
+    refine monotoneOn_of_deriv_nonneg (convex_Icc lo hi) ?_ ?_ ?_
+    · exact (hf_cont.comp (continuousOn_id.prodMk continuousOn_const) fun x hx => ⟨hx, hy₂⟩).sub
+        (hf_cont.comp (continuousOn_id.prodMk continuousOn_const) fun x hx => ⟨hx, hy₁⟩)
+    · intro t ht
+      rw [interior_Icc] at ht
+      exact ((hf_deriv t ht y₂ hy₂).sub (hf_deriv t ht y₁ hy₁)).differentiableAt.differentiableWithinAt
+    · intro t ht
+      rw [interior_Icc] at ht
+      have hφ_d : HasDerivAt φ (f_1 t y₂ - f_1 t y₁) t :=
+        (hf_deriv t ht y₂ hy₂).sub (hf_deriv t ht y₁ hy₁)
+      rw [hφ_d.deriv]
+      exact sub_nonneg.2 ((hf1_snd_mono t ht) hy₁ hy₂ hy₁₂)
+  have h_le : φ x₁ ≤ φ x₂ := hφ_mono hx₁ hx₂ hx₁₂
+  dsimp [φ] at h_le
+  linarith
+
+private lemma antitoneOn_f1_snd
+    {f_1 f_12 : ℝ → ℝ → ℝ} {lo hi : ℝ}
+    (hf1_cont : ContinuousOn (Function.uncurry f_1) (Set.Icc lo hi ×ˢ Set.Icc lo hi))
+    (hf1_deriv : ∀ t ∈ Set.Ioo lo hi, ∀ u ∈ Set.Ioo lo hi,
+      HasDerivAt (fun y => f_1 u y) (f_12 u t) t)
+    (hf12_nonpos : ∀ u ∈ Set.Ioo lo hi, ∀ t ∈ Set.Ioo lo hi, f_12 u t ≤ 0) :
+    ∀ t ∈ Set.Ioo lo hi, AntitoneOn (fun y => f_1 t y) (Set.Icc lo hi) := by
+  intro t ht
+  refine antitoneOn_of_deriv_nonpos (convex_Icc lo hi) ?_ ?_ ?_
+  · exact hf1_cont.comp (continuousOn_const.prodMk continuousOn_id)
+      fun y hy => ⟨Set.Ioo_subset_Icc_self ht, hy⟩
+  · intro u hu
+    rw [interior_Icc] at hu
+    exact (hf1_deriv u hu t ht).differentiableAt.differentiableWithinAt
+  · intro u hu
+    rw [interior_Icc] at hu
+    rw [(hf1_deriv u hu t ht).deriv]
+    exact hf12_nonpos t ht u hu
+
+private lemma hasDecreasingDifferencesOn_Icc_of_deriv_nonpos
+    {f f_1 f_12 : ℝ → ℝ → ℝ} {lo hi : ℝ}
+    (hf_cont : ContinuousOn (Function.uncurry f) (Set.Icc lo hi ×ˢ Set.Icc lo hi))
+    (hf1_cont : ContinuousOn (Function.uncurry f_1) (Set.Icc lo hi ×ˢ Set.Icc lo hi))
+    (hf_deriv : ∀ t ∈ Set.Ioo lo hi, ∀ y ∈ Set.Icc lo hi,
+      HasDerivAt (fun s => f s y) (f_1 t y) t)
+    (hf1_deriv : ∀ t ∈ Set.Ioo lo hi, ∀ u ∈ Set.Ioo lo hi,
+      HasDerivAt (fun y => f_1 u y) (f_12 u t) t)
+    (hf12_nonpos : ∀ u ∈ Set.Ioo lo hi, ∀ t ∈ Set.Ioo lo hi, f_12 u t ≤ 0) :
+    ∀ ⦃x₁ x₂ : ℝ⦄, x₁ ∈ Set.Icc lo hi → x₂ ∈ Set.Icc lo hi → x₁ ≤ x₂ →
+      ∀ ⦃y₁ y₂ : ℝ⦄, y₁ ∈ Set.Icc lo hi → y₂ ∈ Set.Icc lo hi → y₁ ≤ y₂ →
+        f x₂ y₂ - f x₁ y₂ ≤ f x₂ y₁ - f x₁ y₁ := by
+  intro x₁ x₂ hx₁ hx₂ hx₁₂ y₁ y₂ hy₁ hy₂ hy₁₂
+  let D := Set.Icc lo hi
+  have hf1_ant := antitoneOn_f1_snd hf1_cont hf1_deriv hf12_nonpos
+  let φ : ℝ → ℝ := fun x => f x y₂ - f x y₁
+  have hφ_ant : AntitoneOn φ D := by
+    refine antitoneOn_of_deriv_nonpos (convex_Icc lo hi) ?_ ?_ ?_
+    · exact (hf_cont.comp (continuousOn_id.prodMk continuousOn_const) fun x hx => ⟨hx, hy₂⟩).sub
+        (hf_cont.comp (continuousOn_id.prodMk continuousOn_const) fun x hx => ⟨hx, hy₁⟩)
+    · intro t ht
+      rw [interior_Icc] at ht
+      exact ((hf_deriv t ht y₂ hy₂).sub (hf_deriv t ht y₁ hy₁)).differentiableAt.differentiableWithinAt
+    · intro t ht
+      rw [interior_Icc] at ht
+      have hφ_d : HasDerivAt φ (f_1 t y₂ - f_1 t y₁) t :=
+        (hf_deriv t ht y₂ hy₂).sub (hf_deriv t ht y₁ hy₁)
+      rw [hφ_d.deriv]
+      exact sub_nonpos.2 ((hf1_ant t ht) hy₁ hy₂ hy₁₂)
+  have h_le : φ x₂ ≤ φ x₁ := hφ_ant hx₁ hx₂ hx₁₂
+  dsimp [φ] at h_le
+  linarith
+
+private lemma continuousOn_setIntegral_Icc
+    {f : ℝ → ℝ → ℝ} {μ : Measure ℝ} {lo hi : ℝ} {M₀ : Set ℝ}
+    [IsFiniteMeasure (μ.restrict (Set.Icc lo hi))]
+    (hf_cont : ContinuousOn (Function.uncurry f) (Set.Icc lo hi ×ˢ Set.Icc lo hi))
+    (hM₀_sub : M₀ ⊆ Set.Icc lo hi) (hM₀_meas : MeasurableSet M₀) :
+    ContinuousOn (fun z => ∫ y in M₀, f z y ∂μ) (Set.Icc lo hi) := by
+  let D := Set.Icc lo hi
+  have h_uc : UniformContinuousOn (Function.uncurry f) (D ×ˢ D) :=
+    (isCompact_Icc.prod isCompact_Icc).uniformContinuousOn_of_continuous hf_cont
+  rw [Metric.continuousOn_iff]
+  intro z₀ hz₀ ε hε
+  set m_den : ℝ := μ.real M₀ + 1
+  have hm_den_pos : 0 < m_den := by
+    have h0 : 0 ≤ μ.real M₀ := by unfold Measure.real; exact ENNReal.toReal_nonneg
+    linarith
+  obtain ⟨δ, hδ_pos, hδ⟩ := Metric.uniformContinuousOn_iff.1 h_uc (ε / m_den)
+    (div_pos hε hm_den_pos)
+  refine ⟨δ, hδ_pos, fun z hz h_dist => ?_⟩
+  have h_int_z : IntegrableOn (fun y => f z y) M₀ μ :=
+    (continuousOn_Icc_integrableOn (hf_cont.comp (continuousOn_const.prodMk continuousOn_id)
+      fun y hy => ⟨hz, hy⟩)).mono_set hM₀_sub
+  have h_int_z₀ : IntegrableOn (fun y => f z₀ y) M₀ μ :=
+    (continuousOn_Icc_integrableOn (hf_cont.comp (continuousOn_const.prodMk continuousOn_id)
+      fun y hy => ⟨hz₀, hy⟩)).mono_set hM₀_sub
+  have hM₀_fin : μ M₀ ≠ ⊤ :=
+    (lt_of_le_of_lt (measure_mono hM₀_sub) measure_Icc_lt_top).ne
+  have h_pt : ∀ y ∈ M₀, ‖f z y - f z₀ y‖ ≤ ε / m_den := fun y hy => by
+    have h_pair_dist : dist (z, y) (z₀, y) < δ := by
+      simpa [Prod.dist_eq, dist_self] using h_dist
+    have h_lt := hδ (z, y) ⟨hz, hM₀_sub hy⟩ (z₀, y) ⟨hz₀, hM₀_sub hy⟩ h_pair_dist
+    rw [Real.dist_eq] at h_lt
+    exact le_of_lt h_lt
+  rw [Real.dist_eq, ← integral_sub h_int_z h_int_z₀]
+  have h_abs_le : |∫ y in M₀, (f z y - f z₀ y) ∂μ| ≤
+      ∫ y in M₀, ‖f z y - f z₀ y‖ ∂μ := by
+    simpa [Real.norm_eq_abs] using norm_integral_le_integral_norm (fun y => f z y - f z₀ y)
+  have h_bound : ∫ y in M₀, ‖f z y - f z₀ y‖ ∂μ ≤ (ε / m_den) * μ.real M₀ := by
+    have h_mono := setIntegral_mono_on (h_int_z.sub h_int_z₀).norm
+      (integrableOn_const (C := ε / m_den) (hs := hM₀_fin)) hM₀_meas h_pt
+    rwa [setIntegral_const, smul_eq_mul, mul_comm] at h_mono
+  have h_final : (ε / m_den) * μ.real M₀ < ε := by
+    calc (ε / m_den) * μ.real M₀ < (ε / m_den) * m_den :=
+          mul_lt_mul_of_pos_left (by dsimp [m_den]; linarith) (div_pos hε hm_den_pos)
+        _ = ε := div_mul_cancel₀ ε hm_den_pos.ne'
+  exact lt_of_le_of_lt (h_abs_le.trans h_bound) h_final
+
+/-- **Diagonal self-matching under log-supermodularity.**
+If `f` is symmetric, strictly positive, has increasing differences on `D = [lo, hi]`,
+and is log-supermodular on `D`, and `W` is a continuous Bellman solution whose matching
+sections are convex (`OrdConnected`), then every type `x ∈ D` finds itself acceptable:
+`HasDiagonalOn (matchingSet f W) D`. -/
+theorem equilibrium_hasDiagonal_of_logSupermodular
+    {p : SearchParams} {f : ℝ → ℝ → ℝ} {μ : Measure ℝ} {W : ℝ → ℝ} {lo hi : ℝ}
+    [IsFiniteMeasure (μ.restrict (Set.Icc lo hi))]
+    (hf_sym : ∀ x ∈ Set.Icc lo hi, ∀ y ∈ Set.Icc lo hi, f x y = f y x)
+    (hf_pos : ∀ x ∈ Set.Icc lo hi, ∀ y ∈ Set.Icc lo hi, 0 < f x y)
+    (hf_cont : ContinuousOn (Function.uncurry f) (Set.Icc lo hi ×ˢ Set.Icc lo hi))
+    (hf_inc : HasIncreasingDifferencesOn f (Set.Icc lo hi) (Set.Icc lo hi))
+    (hf_lspm : LogSupermodularOn f (Set.Icc lo hi) (Set.Icc lo hi))
+    (hW_cont : ContinuousOn W (Set.Icc lo hi))
+    (hConv : HasConvexSectionsOn (matchingSet f W) (Set.Icc lo hi) (Set.Icc lo hi))
+    (hBell : BellmanEqOn p f μ (Set.Icc lo hi) W) :
+    HasDiagonalOn (matchingSet f W) (Set.Icc lo hi) := by
+  let D : Set ℝ := Set.Icc lo hi
+  intro x hx
+  by_contra h_diag
+  have hS_xx_neg : surplus f W x x < 0 := lt_of_not_ge h_diag
+  have hf_xx_pos : 0 < f x x := hf_pos x hx x hx
+  have hWx_pos : 0 < W x := by
+    have : f x x - W x - W x < 0 := hS_xx_neg
+    linarith
+  let M₀ : Set ℝ := matchingSection (matchingSet f W) x ∩ D
+  have hM₀_meas : MeasurableSet M₀ :=
+    measurableSet_matchingSection_inter f W (continuousOn_uncurry_fst hf_cont hx) hW_cont
+  have hx_bell : p.r * W x = p.kappa * ∫ y in M₀, surplus f W x y ∂μ := hBell x hx
+  have h_int_pos : 0 < ∫ y in M₀, surplus f W x y ∂μ := by
+    have h_lhs : 0 < p.r * W x := mul_pos p.hr hWx_pos
+    rw [hx_bell] at h_lhs
+    exact (mul_pos_iff.1 h_lhs).elim (fun h => h.2) (fun h => (p.kappa_pos.not_ge h.1.le).elim)
+  have hm_pos : 0 < μ.real M₀ := by
+    by_contra hm_le
+    have hm_nonneg : 0 ≤ μ.real M₀ := by unfold Measure.real; exact ENNReal.toReal_nonneg
+    have hm_zero : μ.real M₀ = 0 := le_antisymm (not_lt.1 hm_le) hm_nonneg
+    have hM₀_fin : μ M₀ ≠ ⊤ :=
+      (lt_of_le_of_lt (measure_mono Set.inter_subset_right) measure_Icc_lt_top).ne
+    have hμM₀_zero : μ M₀ = 0 := by
+      rwa [Measure.real, ENNReal.toReal_eq_zero_iff, or_iff_left hM₀_fin] at hm_zero
+    have h_zero : ∫ y in M₀, surplus f W x y ∂μ = 0 := by
+      rw [Measure.restrict_eq_zero.2 hμM₀_zero, integral_zero_measure]
+    linarith
+  have hM₀_sub_Mz : ∀ z ∈ M₀, M₀ ⊆ matchingSection (matchingSet f W) z ∩ D := by
+    have hz_self : ∀ z ∈ M₀, z ∈ matchingSection (matchingSet f W) z ∩ D := by
+      intro z hz
+      have hzD : z ∈ D := hz.2
+      have h_inc_le : 2 * f x z ≤ f x x + f z z := by
+        rcases le_total x z with hxz | hzx
+        · have h1 := hf_inc hx hzD hxz hx hzD hxz
+          rw [hf_sym z hzD x hx] at h1
+          linarith
+        · have h1 := hf_inc hzD hx hzx hzD hx hzx
+          rw [hf_sym z hzD x hx] at h1
+          linarith
+      have h_xz_S : W x + W z ≤ f x z := by
+        have : 0 ≤ surplus f W x z := hz.1
+        linarith [show surplus f W x z = f x z - W x - W z from rfl]
+      have h_zz_pos : 0 < surplus f W z z := by
+        have : f x x < 2 * W x := by
+          have : f x x - W x - W x < 0 := hS_xx_neg
+          linarith
+        change 0 < f z z - W z - W z
+        linarith
+      exact ⟨h_zz_pos.le, hzD⟩
+    intro z hz y hy
+    have hzD : z ∈ D := hz.2
+    have hyD : y ∈ D := hy.2
+    have hx_not : x ∉ M₀ := fun hxM => hS_xx_neg.not_ge hxM.1
+    have h_same_side : (x < y ∧ x < z) ∨ (y < x ∧ z < x) := by
+      rcases lt_trichotomy x y with hxy | rfl | hyx
+      · rcases lt_trichotomy x z with hxz | rfl | hzx
+        · exact Or.inl ⟨hxy, hxz⟩
+        · exact (hx_not hz).elim
+        · exact (hx_not ((hConv x hx).out hz hy ⟨hzx.le, hxy.le⟩)).elim
+      · exact (hx_not hy).elim
+      · rcases lt_trichotomy x z with hxz | rfl | hzx
+        · exact (hx_not ((hConv x hx).out hy hz ⟨hyx.le, hxz.le⟩)).elim
+        · exact (hx_not hz).elim
+        · exact Or.inr ⟨hyx, hzx⟩
+    have hx_in_Mz : x ∈ matchingSection (matchingSet f W) z ∩ D := by
+      refine ⟨?_, hx⟩
+      have : surplus f W z x = surplus f W x z := by
+        simp only [surplus, hf_sym z hzD x hx]; ring
+      change 0 ≤ surplus f W z x
+      rw [this]; exact hz.1
+    have hx_in_My : x ∈ matchingSection (matchingSet f W) y ∩ D := by
+      refine ⟨?_, hx⟩
+      have : surplus f W y x = surplus f W x y := by
+        simp only [surplus, hf_sym y hyD x hx]; ring
+      change 0 ≤ surplus f W y x
+      rw [this]; exact hy.1
+    rcases h_same_side with ⟨hxy, hxz⟩ | ⟨hyx, hzx⟩
+    · rcases le_total y z with hyz | hzy
+      · exact (hConv z hzD).out hx_in_Mz (hz_self z hz) ⟨hxy.le, hyz⟩
+      · have hzyM := (hConv y hyD).out hx_in_My (hz_self y hy) ⟨hxz.le, hzy⟩
+        refine ⟨?_, hyD⟩
+        have : surplus f W z y = surplus f W y z := by
+          simp only [surplus, hf_sym z hzD y hyD]; ring
+        change 0 ≤ surplus f W z y
+        rw [this]; exact hzyM.1
+    · rcases le_total z y with hzy | hyz
+      · exact (hConv z hzD).out (hz_self z hz) hx_in_Mz ⟨hzy, hyx.le⟩
+      · have hyzM := (hConv y hyD).out (hz_self y hy) hx_in_My ⟨hyz, hzx.le⟩
+        refine ⟨?_, hyD⟩
+        have : surplus f W z y = surplus f W y z := by
+          simp only [surplus, hf_sym z hzD y hyD]; ring
+        change 0 ≤ surplus f W z y
+        rw [this]; exact hyzM.1
+  let m : ℝ := μ.real M₀
+  let I_W : ℝ := ∫ y in M₀, W y ∂μ
+  let I_x : ℝ := ∫ y in M₀, f x y ∂μ
+  let I_00 : ℝ := ∫ z in M₀, ∫ y in M₀, f z y ∂μ ∂μ
+  have hM₀_fin : μ M₀ ≠ ⊤ :=
+    (lt_of_le_of_lt (measure_mono Set.inter_subset_right) measure_Icc_lt_top).ne
+  have hW_int : IntegrableOn W M₀ μ :=
+    (continuousOn_Icc_integrableOn hW_cont).mono_set Set.inter_subset_right
+  have hcW_int : IntegrableOn (fun _ => W x) M₀ μ :=
+    integrableOn_const (C := W x) (hs := hM₀_fin)
+  have hf_int : ∀ z ∈ D, IntegrableOn (fun y => f z y) M₀ μ := fun z hz =>
+    (continuousOn_Icc_integrableOn (continuousOn_uncurry_fst hf_cont hz)).mono_set
+      Set.inter_subset_right
+  have h_eq_x : (p.r + p.kappa * m) * W x + p.kappa * I_W = p.kappa * I_x := by
+    have h_surp : ∫ y in M₀, surplus f W x y ∂μ = I_x - m * W x - I_W := by
+      have h_rw : (fun y => surplus f W x y) = fun y => (f x y - W x) - W y := by
+        ext y; simp only [surplus]
+      have h_sub1 : IntegrableOn (fun y => f x y - W x) M₀ μ := (hf_int x hx).sub hcW_int
+      rw [h_rw, integral_sub h_sub1 hW_int,
+        integral_sub (hf_int x hx) hcW_int, setIntegral_const, smul_eq_mul]
+    rw [h_surp] at hx_bell
+    linarith
+  have h_bound_z : ∀ z ∈ M₀, p.kappa * ∫ y in M₀, f z y ∂μ ≤
+      (p.r + p.kappa * m) * W z + p.kappa * I_W := by
+    intro z hz
+    have hzD : z ∈ D := hz.2
+    let Mz := matchingSection (matchingSet f W) z ∩ D
+    have hMz_meas : MeasurableSet Mz :=
+      measurableSet_matchingSection_inter f W (continuousOn_uncurry_fst hf_cont hzD) hW_cont
+    have hMz_surp_int : IntegrableOn (fun y => surplus f W z y) Mz μ :=
+      ((continuousOn_Icc_integrableOn
+        (((continuousOn_uncurry_fst hf_cont hzD).sub continuousOn_const).sub hW_cont)).mono_set
+        Set.inter_subset_right)
+    have hMz_nonneg : 0 ≤ᵐ[μ.restrict Mz] fun y => surplus f W z y := by
+      change ∀ᵐ y ∂(μ.restrict Mz), 0 ≤ surplus f W z y
+      rw [ae_restrict_iff' hMz_meas]
+      exact Eventually.of_forall fun y hy => hy.1
+    have h_mono := setIntegral_mono_set hMz_surp_int hMz_nonneg
+      (Eventually.of_forall fun y hy => hM₀_sub_Mz z hz hy)
+    have hz_bell : p.r * W z = p.kappa * ∫ y in Mz, surplus f W z y ∂μ := hBell z hzD
+    have h_surp_z : ∫ y in M₀, surplus f W z y ∂μ =
+        (∫ y in M₀, f z y ∂μ) - m * W z - I_W := by
+      have hcWz_int : IntegrableOn (fun _ => W z) M₀ μ :=
+        integrableOn_const (C := W z) (hs := hM₀_fin)
+      have h_rw : (fun y => surplus f W z y) = fun y => (f z y - W z) - W y := by
+        ext y; simp only [surplus]
+      have h_sub1 : IntegrableOn (fun y => f z y - W z) M₀ μ := (hf_int z hzD).sub hcWz_int
+      rw [h_rw, integral_sub h_sub1 hW_int,
+        integral_sub (hf_int z hzD) hcWz_int, setIntegral_const, smul_eq_mul]
+    nlinarith [p.kappa_pos, h_mono, hz_bell, h_surp_z]
+  have hF_cont : ContinuousOn (fun z => ∫ y in M₀, f z y ∂μ) D :=
+    continuousOn_setIntegral_Icc hf_cont Set.inter_subset_right hM₀_meas
+  have hF_int : IntegrableOn (fun z => ∫ y in M₀, f z y ∂μ) M₀ μ :=
+    (continuousOn_Icc_integrableOn hF_cont).mono_set Set.inter_subset_right
+  have h_bound_int : p.kappa * I_00 ≤ (p.r + 2 * (p.kappa * m)) * I_W := by
+    have h_rhs_int : IntegrableOn (fun z => (p.r + p.kappa * m) * W z + p.kappa * I_W) M₀ μ :=
+      (hW_int.const_mul (p.r + p.kappa * m)).add
+        (integrableOn_const (C := p.kappa * I_W) (hs := hM₀_fin))
+    have h_mono := setIntegral_mono_on (hF_int.const_mul p.kappa) h_rhs_int hM₀_meas h_bound_z
+    rw [integral_const_mul, integral_add (hW_int.const_mul _)
+      (integrableOn_const (C := p.kappa * I_W) (hs := hM₀_fin)),
+      integral_const_mul, setIntegral_const, smul_eq_mul] at h_mono
+    dsimp [I_00, I_W, m] at *
+    linarith
+  have h_pt_lspm : ∀ z ∈ M₀, ∀ y ∈ M₀, f x z * f x y ≤ f x x * f z y := by
+    intro z hz y hy
+    have hzD : z ∈ D := hz.2
+    have hyD : y ∈ D := hy.2
+    have hx_not : x ∉ M₀ := fun hxM => hS_xx_neg.not_ge hxM.1
+    rcases lt_trichotomy x z with hxz | rfl | hzx
+    · have hxy : x < y := by
+        by_contra! hyx
+        rcases eq_or_lt_of_le hyx with rfl | hyx_lt
+        · exact hx_not hy
+        · exact hx_not ((hConv x hx).out hy hz ⟨hyx_lt.le, hxz.le⟩)
+      have h_ineq := hf_lspm.2 hx hzD hxz.le hx hyD hxy.le
+      rwa [hf_sym z hzD x hx, mul_comm (f x y)] at h_ineq
+    · exact (hx_not hz).elim
+    · have hyx : y < x := by
+        by_contra! hxy
+        rcases eq_or_lt_of_le hxy with rfl | hxy_lt
+        · exact hx_not hy
+        · exact hx_not ((hConv x hx).out hz hy ⟨hzx.le, hxy_lt.le⟩)
+      have h_ineq := hf_lspm.2 hzD hx hzx.le hyD hx hyx.le
+      rw [hf_sym z hzD x hx, mul_comm (f z y)] at h_ineq
+      exact h_ineq
+  have h_Ix_sq : I_x * I_x ≤ f x x * I_00 := by
+    have h_step1 : ∀ z ∈ M₀, f x z * I_x ≤ f x x * ∫ y in M₀, f z y ∂μ := by
+      intro z hz
+      have h_mono := setIntegral_mono_on ((hf_int x hx).const_mul (f x z))
+        ((hf_int z hz.2).const_mul (f x x)) hM₀_meas (fun y hy => h_pt_lspm z hz y hy)
+      rwa [integral_const_mul, integral_const_mul] at h_mono
+    have h_mono2 := setIntegral_mono_on ((hf_int x hx).mul_const I_x)
+      (hF_int.const_mul (f x x)) hM₀_meas h_step1
+    rwa [integral_mul_const, integral_const_mul] at h_mono2
+  set k : ℝ := p.kappa * m
+  have hk_pos : 0 < k := mul_pos p.kappa_pos hm_pos
+  have h2W : f x x < 2 * W x := by
+    have : f x x - W x - W x < 0 := hS_xx_neg
+    linarith
+  have h_quad : (2 * p.kappa * I_x - f x x * (p.r + 2 * k)) ^ 2 +
+      f x x ^ 2 * (p.r + 2 * k) * p.r > 0 := by
+    have h1 : 0 ≤ (2 * p.kappa * I_x - f x x * (p.r + 2 * k)) ^ 2 := sq_nonneg _
+    have h2 : 0 < f x x ^ 2 * (p.r + 2 * k) * p.r :=
+      mul_pos (mul_pos (sq_pos_of_pos hf_xx_pos) (by linarith [p.hr, hk_pos])) p.hr
+    linarith
+  have h_contr : (p.r + 2 * k) * (p.kappa * I_x) ≥
+      (p.r + 2 * k) * (p.r + k) * W x + p.kappa ^ 2 * I_00 := by
+    have h_eq_scaled : (p.r + 2 * k) * (p.kappa * I_x) =
+        (p.r + 2 * k) * (p.r + k) * W x + p.kappa * ((p.r + 2 * k) * I_W) := by
+      have hk_eq : (p.r + k) * W x + p.kappa * I_W = p.kappa * I_x := h_eq_x
+      rw [← hk_eq]; ring
+    have h_bound_k : p.kappa ^ 2 * I_00 ≤ p.kappa * ((p.r + 2 * k) * I_W) := by
+      calc p.kappa ^ 2 * I_00 = p.kappa * (p.kappa * I_00) := by ring
+        _ ≤ p.kappa * ((p.r + 2 * k) * I_W) := mul_le_mul_of_nonneg_left h_bound_int p.kappa_pos.le
+    linarith
+  have h_contr2 : f x x * (p.r + 2 * k) * (p.kappa * I_x) ≥
+      f x x * (p.r + 2 * k) * (p.r + k) * W x + (p.kappa * I_x) ^ 2 := by
+    have h1 := mul_le_mul_of_nonneg_left h_contr hf_xx_pos.le
+    have h2 := mul_le_mul_of_nonneg_left h_Ix_sq (sq_nonneg p.kappa)
+    ring_nf at h1 h2 ⊢
+    linarith
+  have h_strict_W : f x x ^ 2 * (p.r + 2 * k) * (p.r + k) <
+      2 * (f x x * (p.r + 2 * k) * (p.r + k) * W x) := by
+    have h_pos_fac : 0 < f x x * (p.r + 2 * k) * (p.r + k) :=
+      mul_pos (mul_pos hf_xx_pos (by linarith [p.hr, hk_pos])) (by linarith [p.hr, hk_pos])
+    have h_mul := mul_lt_mul_of_pos_left h2W h_pos_fac
+    ring_nf at h_mul ⊢
+    linarith
+  ring_nf at h_quad h_contr2 h_strict_W
+  linarith
+
+private lemma matchingSection_inter_eq_Icc
+    {f : ℝ → ℝ → ℝ} {W : ℝ → ℝ} {lo hi x : ℝ}
+    (_hx : x ∈ Set.Icc lo hi)
+    (h_cont : ContinuousOn (fun y => f x y - W x - W y) (Set.Icc lo hi))
+    (h_ord : (matchingSection (matchingSet f W) x ∩ Set.Icc lo hi).OrdConnected)
+    (h_ne : (matchingSection (matchingSet f W) x ∩ Set.Icc lo hi).Nonempty) :
+    matchingSection (matchingSet f W) x ∩ Set.Icc lo hi =
+        Set.Icc (sInf (matchingSection (matchingSet f W) x ∩ Set.Icc lo hi))
+          (sSup (matchingSection (matchingSet f W) x ∩ Set.Icc lo hi)) ∧
+      sInf (matchingSection (matchingSet f W) x ∩ Set.Icc lo hi) ≤
+        sSup (matchingSection (matchingSet f W) x ∩ Set.Icc lo hi) ∧
+      sInf (matchingSection (matchingSet f W) x ∩ Set.Icc lo hi) ∈ Set.Icc lo hi ∧
+      sSup (matchingSection (matchingSet f W) x ∩ Set.Icc lo hi) ∈ Set.Icc lo hi := by
+  let S := matchingSection (matchingSet f W) x ∩ Set.Icc lo hi
+  have hS_closed : IsClosed S := by
+    have h_pre : (Set.Icc lo hi ∩ (fun y => f x y - W x - W y) ⁻¹' Set.Ici 0) = S := by
+      ext y; simp [S, matchingSection, matchingSet, surplus, and_comm]
+    rw [← h_pre]
+    exact h_cont.preimage_isClosed_of_isClosed isClosed_Icc isClosed_Ici
+  have h_bddBelow : BddBelow S := ⟨lo, fun y hy => hy.2.1⟩
+  have h_bddAbove : BddAbove S := ⟨hi, fun y hy => hy.2.2⟩
+  have ha_mem : sInf S ∈ S := hS_closed.csInf_mem h_ne h_bddBelow
+  have hb_mem : sSup S ∈ S := hS_closed.csSup_mem h_ne h_bddAbove
+  have h_eq : S = Set.Icc (sInf S) (sSup S) := by
+    apply Set.Subset.antisymm
+    · intro y hy
+      exact ⟨csInf_le h_bddBelow hy, le_csSup h_bddAbove hy⟩
+    · exact h_ord.out ha_mem hb_mem
+  have h_le : sInf S ≤ sSup S := csInf_le h_bddBelow hb_mem
+  exact ⟨h_eq, h_le, ha_mem.2, hb_mem.2⟩
+
+/-- **Shimer-Smith (2000), Theorem 2 (PAM Sufficiency).**
+Suppose `f` is symmetric, strictly positive, and `C^2` on `D = [lo, hi]` with `f_1 > 0`,
+`f_12 > 0`, and `f`, `f_1`, `f_12` all log-supermodular on `I = (lo, hi)`. Then for any
+continuous Bellman solution `W` (with zero-surplus boundaries of `μ`-measure zero):
+1. Matching sections are convex (`HasConvexSectionsOn`),
+2. Every type accepts itself (`HasDiagonalOn`),
+3. The matching set forms a lattice (`IsLatticePAMOn`), and
+4. The lower and upper matching boundary functions `a(x) ≤ b(x)` are both monotone on `D`. -/
+theorem pam_of_logSupermodular
+    {p : SearchParams} {f f_1 f_12 : ℝ → ℝ → ℝ} {μ : Measure ℝ} {W : ℝ → ℝ} {lo hi : ℝ}
+    [IsFiniteMeasure (μ.restrict (Set.Icc lo hi))]
+    (hlo : lo ≤ hi)
+    (hf_sym : ∀ x ∈ Set.Icc lo hi, ∀ y ∈ Set.Icc lo hi, f x y = f y x)
+    (hf_pos : ∀ x ∈ Set.Icc lo hi, ∀ y ∈ Set.Icc lo hi, 0 < f x y)
+    (hf_cont : ContinuousOn (Function.uncurry f) (Set.Icc lo hi ×ˢ Set.Icc lo hi))
+    (hf1_cont : ContinuousOn (Function.uncurry f_1) (Set.Icc lo hi ×ˢ Set.Icc lo hi))
+    (hf12_cont : ContinuousOn (Function.uncurry f_12) (Set.Icc lo hi ×ˢ Set.Icc lo hi))
+    (hf_deriv : ∀ t ∈ Set.Ioo lo hi, ∀ y ∈ Set.Icc lo hi,
+      HasDerivAt (fun s => f s y) (f_1 t y) t)
+    (hf1_deriv : ∀ t ∈ Set.Ioo lo hi, ∀ u ∈ Set.Ioo lo hi,
+      HasDerivAt (fun y => f_1 u y) (f_12 u t) t)
+    (hf1_pos : ∀ u ∈ Set.Ioo lo hi, ∀ t ∈ Set.Ioo lo hi, 0 < f_1 u t)
+    (hf12_pos : ∀ u ∈ Set.Ioo lo hi, ∀ t ∈ Set.Ioo lo hi, 0 < f_12 u t)
+    (hf_lspm : LogSupermodularOn f (Set.Ioo lo hi) (Set.Ioo lo hi))
+    (hf1_lspm : LogSupermodularOn f_1 (Set.Ioo lo hi) (Set.Ioo lo hi))
+    (hf12_lspm : LogSupermodularOn f_12 (Set.Ioo lo hi) (Set.Ioo lo hi))
+    (hW_cont : ContinuousOn W (Set.Icc lo hi))
+    (hBell : BellmanEqOn p f μ (Set.Icc lo hi) W)
+    (hzero : ∀ u ∈ Set.Ioo lo hi, μ {z ∈ Set.Icc lo hi | surplus f W u z = 0} = 0) :
+    let D := Set.Icc lo hi
+    let a : ℝ → ℝ := fun x => sInf (matchingSection (matchingSet f W) x ∩ D)
+    let b : ℝ → ℝ := fun x => sSup (matchingSection (matchingSet f W) x ∩ D)
+    HasConvexSectionsOn (matchingSet f W) D D ∧
+      HasDiagonalOn (matchingSet f W) D ∧
+      IsLatticePAMOn (matchingSet f W) D D ∧
+      MonotoneOn a D ∧ MonotoneOn b D ∧
+      (∀ x ∈ D, matchingSection (matchingSet f W) x ∩ D = Set.Icc (a x) (b x) ∧ a x ≤ b x) := by
+  dsimp only
+  let D := Set.Icc lo hi
+  have hConv : HasConvexSectionsOn (matchingSet f W) D D :=
+    convexSections_of_logSupermodular hlo hf_sym hf_cont hf1_cont hf12_cont
+      hf_deriv hf1_deriv hf1_pos hf12_pos hf1_lspm hf12_lspm hW_cont hBell hzero
+  have hf_inc : HasIncreasingDifferencesOn f D D :=
+    hasIncreasingDifferencesOn_Icc_of_deriv_nonneg hf_cont hf1_cont hf_deriv hf1_deriv
+      (fun u hu t ht => (hf12_pos u hu t ht).le)
+  have hf_lspm_D : LogSupermodularOn f D D :=
+    logSupermodularOn_Icc_of_Ioo hlo hf_cont (fun x hx y hy => (hf_pos x hx y hy).le) hf_lspm
+  have hDiag : HasDiagonalOn (matchingSet f W) D :=
+    equilibrium_hasDiagonal_of_logSupermodular hf_sym hf_pos hf_cont hf_inc hf_lspm_D
+      hW_cont hConv hBell
+  have hSym_M : IsSymmetricSet (matchingSet f W ∩ (D ×ˢ D)) := by
+    intro x y ⟨hM, hxD, hyD⟩
+    refine ⟨?_, hyD, hxD⟩
+    change 0 ≤ surplus f W y x
+    have : surplus f W y x = surplus f W x y := by
+      simp only [surplus, hf_sym y hyD x hxD]; ring
+    rw [this]; exact hM
+  have h_pam_aux : IsLatticePAMOn (matchingSet f W ∩ (D ×ˢ D)) D D := by
+    refine symmetric_convex_diagonal_implies_pamOn hSym_M ?_ ?_
+    · intro x hx
+      have h_eq : matchingSection (matchingSet f W ∩ (D ×ˢ D)) x ∩ D =
+          matchingSection (matchingSet f W) x ∩ D := by
+        ext y; simp [matchingSection, hx]
+      rw [h_eq]; exact hConv x hx
+    · intro x hx
+      exact ⟨hDiag hx, hx, hx⟩
+  have hPAM : IsLatticePAMOn (matchingSet f W) D D := by
+    intro x₁ x₂ hx₁ hx₂ hx₁₂ y₁ y₂ hy₁ hy₂ hy₁₂ h12 h21
+    have h_res := h_pam_aux hx₁ hx₂ hx₁₂ hy₁ hy₂ hy₁₂ ⟨h12, hx₁, hy₂⟩ ⟨h21, hx₂, hy₁⟩
+    exact ⟨h_res.1.1, h_res.2.1⟩
+  have hIcc : ∀ x ∈ D,
+      matchingSection (matchingSet f W) x ∩ D =
+          Set.Icc (sInf (matchingSection (matchingSet f W) x ∩ D))
+            (sSup (matchingSection (matchingSet f W) x ∩ D)) ∧
+        sInf (matchingSection (matchingSet f W) x ∩ D) ≤
+          sSup (matchingSection (matchingSet f W) x ∩ D) ∧
+        sInf (matchingSection (matchingSet f W) x ∩ D) ∈ D ∧
+        sSup (matchingSection (matchingSet f W) x ∩ D) ∈ D := fun x hx =>
+    matchingSection_inter_eq_Icc hx
+      (((continuousOn_uncurry_fst hf_cont hx).sub continuousOn_const).sub hW_cont)
+      (hConv x hx) ⟨x, hDiag hx, hx⟩
+  have h_mono := (pam_iff_monotone_boundsOn_of_Icc
+    (fun x hx => (hIcc x hx).1)
+    (fun x hx => (hIcc x hx).2.1)
+    (fun x hx => (hIcc x hx).2.2.1)
+    (fun x hx => (hIcc x hx).2.2.2)).1 hPAM
+  exact ⟨hConv, hDiag, hPAM, h_mono.1, h_mono.2, fun x hx => ⟨(hIcc x hx).1, (hIcc x hx).2.1⟩⟩
+
+/-- **Shimer-Smith (2000), Theorem 2 (NAM Sufficiency).**
+Suppose `f` is symmetric, strictly positive, and `C^2` on `D = [lo, hi]` with `f_1 > 0`,
+`f_12 < 0`, and `f_1` and `-f_12` log-submodular on `I = (lo, hi)`. Then for any continuous
+Bellman solution `W` (with zero-surplus boundaries of `μ`-measure zero):
+1. Matching sections are convex (`HasConvexSectionsOn`),
+2. The matching set satisfies the anti-lattice NAM condition (`IsAntiLatticeNAMOn`), and
+3. The lower and upper matching boundary functions `a(x) ≤ b(x)` are both antitone on `D`. -/
+theorem nam_of_logSubmodular
+    {p : SearchParams} {f f_1 f_12 : ℝ → ℝ → ℝ} {μ : Measure ℝ} {W : ℝ → ℝ} {lo hi : ℝ}
+    [IsFiniteMeasure (μ.restrict (Set.Icc lo hi))]
+    (hlo : lo ≤ hi)
+    (hf_sym : ∀ x ∈ Set.Icc lo hi, ∀ y ∈ Set.Icc lo hi, f x y = f y x)
+    (hf_pos : ∀ x ∈ Set.Icc lo hi, ∀ y ∈ Set.Icc lo hi, 0 < f x y)
+    (hf_cont : ContinuousOn (Function.uncurry f) (Set.Icc lo hi ×ˢ Set.Icc lo hi))
+    (hf1_cont : ContinuousOn (Function.uncurry f_1) (Set.Icc lo hi ×ˢ Set.Icc lo hi))
+    (hf12_cont : ContinuousOn (Function.uncurry f_12) (Set.Icc lo hi ×ˢ Set.Icc lo hi))
+    (hf_deriv : ∀ t ∈ Set.Ioo lo hi, ∀ y ∈ Set.Icc lo hi,
+      HasDerivAt (fun s => f s y) (f_1 t y) t)
+    (hf1_deriv : ∀ t ∈ Set.Ioo lo hi, ∀ u ∈ Set.Ioo lo hi,
+      HasDerivAt (fun y => f_1 u y) (f_12 u t) t)
+    (hf1_pos : ∀ u ∈ Set.Ioo lo hi, ∀ t ∈ Set.Ioo lo hi, 0 < f_1 u t)
+    (hf12_neg : ∀ u ∈ Set.Ioo lo hi, ∀ t ∈ Set.Ioo lo hi, f_12 u t < 0)
+    (hf1_lsub : LogSubmodularOn f_1 (Set.Ioo lo hi) (Set.Ioo lo hi))
+    (hf12_lsub : LogSubmodularOn (fun u t => - f_12 u t) (Set.Ioo lo hi) (Set.Ioo lo hi))
+    (hW_cont : ContinuousOn W (Set.Icc lo hi))
+    (hBell : BellmanEqOn p f μ (Set.Icc lo hi) W)
+    (hzero : ∀ u ∈ Set.Ioo lo hi, μ {z ∈ Set.Icc lo hi | surplus f W u z = 0} = 0) :
+    let D := Set.Icc lo hi
+    let a : ℝ → ℝ := fun x => sInf (matchingSection (matchingSet f W) x ∩ D)
+    let b : ℝ → ℝ := fun x => sSup (matchingSection (matchingSet f W) x ∩ D)
+    HasConvexSectionsOn (matchingSet f W) D D ∧
+      IsAntiLatticeNAMOn (matchingSet f W) D D ∧
+      AntitoneOn a D ∧ AntitoneOn b D ∧
+      (∀ x ∈ D, matchingSection (matchingSet f W) x ∩ D = Set.Icc (a x) (b x) ∧ a x ≤ b x) := by
+  dsimp only
+  let D := Set.Icc lo hi
+  let a : ℝ → ℝ := fun x => sInf (matchingSection (matchingSet f W) x ∩ D)
+  let b : ℝ → ℝ := fun x => sSup (matchingSection (matchingSet f W) x ∩ D)
+  have hConv : HasConvexSectionsOn (matchingSet f W) D D :=
+    convexSections_of_logSubmodular hlo hf_sym hf_cont hf1_cont hf12_cont
+      hf_deriv hf1_deriv hf1_pos hf12_neg hf1_lsub hf12_lsub hW_cont hBell hzero
+  have h_ne : ∀ x ∈ D, (matchingSection (matchingSet f W) x ∩ D).Nonempty := by
+    intro x hx
+    by_contra h_empty
+    rw [Set.not_nonempty_iff_eq_empty] at h_empty
+    have h_bell := hBell x hx
+    rw [h_empty, setIntegral_empty, mul_zero] at h_bell
+    have hWx_zero : W x = 0 := (mul_eq_zero.1 h_bell).resolve_left p.hr.ne'
+    have hS_pos : 0 < surplus f W x x := by
+      change 0 < f x x - W x - W x
+      rw [hWx_zero]
+      linarith [hf_pos x hx x hx]
+    exact Set.eq_empty_iff_forall_notMem.1 h_empty x ⟨hS_pos.le, hx⟩
+  have hIcc : ∀ x ∈ D,
+      matchingSection (matchingSet f W) x ∩ D = Set.Icc (a x) (b x) ∧
+        a x ≤ b x ∧ a x ∈ D ∧ b x ∈ D := fun x hx =>
+    matchingSection_inter_eq_Icc hx
+      (((continuousOn_uncurry_fst hf_cont hx).sub continuousOn_const).sub hW_cont)
+      (hConv x hx) (h_ne x hx)
+  have hf_subm : ∀ ⦃x₁ x₂ : ℝ⦄, x₁ ∈ D → x₂ ∈ D → x₁ ≤ x₂ →
+      ∀ ⦃y₁ y₂ : ℝ⦄, y₁ ∈ D → y₂ ∈ D → y₁ ≤ y₂ →
+        f x₂ y₂ - f x₁ y₂ ≤ f x₂ y₁ - f x₁ y₁ :=
+    hasDecreasingDifferencesOn_Icc_of_deriv_nonpos hf_cont hf1_cont hf_deriv hf1_deriv
+      (fun u hu t ht => (hf12_neg u hu t ht).le)
+  have hf1_ant := antitoneOn_f1_snd hf1_cont hf1_deriv
+    (fun u hu t ht => (hf12_neg u hu t ht).le)
+  have ha_ant : AntitoneOn a D := by
+    intro x₁ hx₁ x₂ hx₂ hx₁₂
+    rcases eq_or_lt_of_le hx₁₂ with rfl | hx₁₂_lt
+    · exact le_rfl
+    · by_contra! ha_lt
+      let y₁ := a x₁
+      have hy₁_D : y₁ ∈ D := (hIcc x₁ hx₁).2.2.1
+      have hy₁_lt_hi : y₁ < hi := lt_of_lt_of_le ha_lt (hIcc x₂ hx₂).2.2.1.2
+      have hf_fst_lt : f x₁ y₁ < f x₂ y₁ := by
+        have h_mono : StrictMonoOn (fun s => f s y₁) D := by
+          refine strictMonoOn_of_deriv_pos (convex_Icc lo hi) ?_ ?_
+          · exact hf_cont.comp (continuousOn_id.prodMk continuousOn_const) fun s hs => ⟨hs, hy₁_D⟩
+          · intro t ht
+            rw [interior_Icc] at ht
+            rw [(hf_deriv t ht y₁ hy₁_D).deriv]
+            let z_mid : ℝ := (y₁ + hi) / 2
+            have hz_mid_Ioo : z_mid ∈ Set.Ioo lo hi :=
+              ⟨by dsimp [z_mid]; linarith [hy₁_D.1, hy₁_lt_hi],
+               by dsimp [z_mid]; linarith [hy₁_lt_hi]⟩
+            have hz_mid_D : z_mid ∈ D := Set.Ioo_subset_Icc_self hz_mid_Ioo
+            have hy₁_le_z : y₁ ≤ z_mid := by dsimp [z_mid]; linarith [hy₁_lt_hi]
+            exact lt_of_lt_of_le (hf1_pos t ht z_mid hz_mid_Ioo) ((hf1_ant t ht) hy₁_D hz_mid_D hy₁_le_z)
+        exact h_mono hx₁ hx₂ hx₁₂_lt
+      have hy₁_in_M₁ : y₁ ∈ matchingSection (matchingSet f W) x₁ ∩ D := by
+        rw [(hIcc x₁ hx₁).1]
+        exact ⟨le_rfl, (hIcc x₁ hx₁).2.1⟩
+      have hy₁_not_M₂ : y₁ ∉ matchingSection (matchingSet f W) x₂ ∩ D := by
+        rw [(hIcc x₂ hx₂).1]
+        intro hmem
+        exact ha_lt.not_ge hmem.1
+      have hS₁_nonneg : 0 ≤ surplus f W x₁ y₁ := hy₁_in_M₁.1
+      have hS₂_neg : surplus f W x₂ y₁ < 0 := by
+        by_contra! h_ge
+        exact hy₁_not_M₂ ⟨h_ge, hy₁_D⟩
+      have hW_diff_gt : f x₂ y₁ - f x₁ y₁ < W x₂ - W x₁ := by
+        have h1 : W x₁ + W y₁ ≤ f x₁ y₁ := by
+          have : 0 ≤ f x₁ y₁ - W x₁ - W y₁ := hS₁_nonneg; linarith
+        have h2 : f x₂ y₁ < W x₂ + W y₁ := by
+          have : f x₂ y₁ - W x₂ - W y₁ < 0 := hS₂_neg; linarith
+        linarith
+      have hf_diff_pos : 0 < f x₂ y₁ - f x₁ y₁ := sub_pos.2 hf_fst_lt
+      have hW_diff_pos : 0 < W x₂ - W x₁ := hf_diff_pos.trans hW_diff_gt
+      let M₁ := matchingSection (matchingSet f W) x₁ ∩ D
+      let M₂ := matchingSection (matchingSet f W) x₂ ∩ D
+      have hM₁_meas : MeasurableSet M₁ :=
+        measurableSet_matchingSection_inter f W (continuousOn_uncurry_fst hf_cont hx₁) hW_cont
+      have hM₂_meas : MeasurableSet M₂ :=
+        measurableSet_matchingSection_inter f W (continuousOn_uncurry_fst hf_cont hx₂) hW_cont
+      have hM₂_fin : μ M₂ ≠ ⊤ :=
+        (lt_of_le_of_lt (measure_mono Set.inter_subset_right) measure_Icc_lt_top).ne
+      have hS₁_int_D : IntegrableOn (fun y => max (f x₁ y - W y - W x₁) 0) D μ :=
+        continuousOn_Icc_integrableOn
+          ((((continuousOn_uncurry_fst hf_cont hx₁).sub hW_cont).sub continuousOn_const).sup
+            continuousOn_const)
+      have hS₁_nonneg_D : 0 ≤ᵐ[μ.restrict D] fun y => max (f x₁ y - W y - W x₁) 0 :=
+        Eventually.of_forall fun y => le_max_right _ _
+      have h_bell₁_ge : p.kappa * ∫ y in M₂, surplus f W x₁ y ∂μ ≤ p.r * W x₁ := by
+        have h_eq1 : ∫ y in M₁, surplus f W x₁ y ∂μ =
+            ∫ y in D, max (f x₁ y - W y - W x₁) 0 ∂μ :=
+          setIntegral_matchingSection_surplus_eq_max measurableSet_Icc hM₁_meas
+        have h_mono_set := setIntegral_mono_set hS₁_int_D hS₁_nonneg_D
+          (Eventually.of_forall fun y hy => hy.2 : M₂ ≤ᵐ[μ] D)
+        have h_surp1_int : IntegrableOn (fun y => surplus f W x₁ y) M₂ μ :=
+          (continuousOn_Icc_integrableOn
+            (((continuousOn_uncurry_fst hf_cont hx₁).sub continuousOn_const).sub hW_cont)).mono_set
+            Set.inter_subset_right
+        have h_mono_pt : ∫ y in M₂, surplus f W x₁ y ∂μ ≤
+            ∫ y in M₂, max (f x₁ y - W y - W x₁) 0 ∂μ := by
+          refine setIntegral_mono_on h_surp1_int (hS₁_int_D.mono_set Set.inter_subset_right)
+            hM₂_meas fun y _ => ?_
+          have : surplus f W x₁ y = f x₁ y - W y - W x₁ := by simp only [surplus]; ring
+          rw [this]; exact le_max_left _ _
+        have h_b1 := hBell x₁ hx₁
+        rw [h_eq1] at h_b1
+        nlinarith [p.kappa_pos, h_mono_set, h_mono_pt, h_b1]
+      have h_bell₂ : p.r * W x₂ = p.kappa * ∫ y in M₂, surplus f W x₂ y ∂μ := hBell x₂ hx₂
+      have hf_diff_int : IntegrableOn (fun y => f x₂ y - f x₁ y) M₂ μ :=
+        (continuousOn_Icc_integrableOn
+          ((continuousOn_uncurry_fst hf_cont hx₂).sub (continuousOn_uncurry_fst hf_cont hx₁))).mono_set
+          Set.inter_subset_right
+      have h_surp1_int : IntegrableOn (fun y => surplus f W x₁ y) M₂ μ :=
+        (continuousOn_Icc_integrableOn
+          (((continuousOn_uncurry_fst hf_cont hx₁).sub continuousOn_const).sub hW_cont)).mono_set
+          Set.inter_subset_right
+      have h_surp2_int : IntegrableOn (fun y => surplus f W x₂ y) M₂ μ :=
+        (continuousOn_Icc_integrableOn
+          (((continuousOn_uncurry_fst hf_cont hx₂).sub continuousOn_const).sub hW_cont)).mono_set
+          Set.inter_subset_right
+      have h_sub_id : ∫ y in M₂, surplus f W x₂ y ∂μ - ∫ y in M₂, surplus f W x₁ y ∂μ =
+          ∫ y in M₂, (f x₂ y - f x₁ y) ∂μ - μ.real M₂ * (W x₂ - W x₁) := by
+        rw [← integral_sub h_surp2_int h_surp1_int]
+        have h_rw : (fun y => surplus f W x₂ y - surplus f W x₁ y) =
+            fun y => (f x₂ y - f x₁ y) - (W x₂ - W x₁) := by
+          ext y; simp only [surplus]; ring
+        rw [h_rw, integral_sub hf_diff_int (integrableOn_const (C := W x₂ - W x₁) (hs := hM₂_fin)),
+          setIntegral_const, smul_eq_mul]
+      have h_int_diff_le : ∫ y in M₂, (f x₂ y - f x₁ y) ∂μ ≤ μ.real M₂ * (f x₂ y₁ - f x₁ y₁) := by
+        have h_pt_le : ∀ y ∈ M₂, f x₂ y - f x₁ y ≤ f x₂ y₁ - f x₁ y₁ := fun y hy => by
+          have hy_ge : y₁ ≤ y := by
+            have hy_mem : y ∈ matchingSection (matchingSet f W) x₂ ∩ D := hy
+            rw [(hIcc x₂ hx₂).1] at hy_mem
+            exact ha_lt.le.trans hy_mem.1
+          exact hf_subm hx₁ hx₂ hx₁₂_lt.le hy₁_D hy.2 hy_ge
+        have h_mono := setIntegral_mono_on hf_diff_int
+          (integrableOn_const (C := f x₂ y₁ - f x₁ y₁) (hs := hM₂_fin)) hM₂_meas h_pt_le
+        rwa [setIntegral_const, smul_eq_mul] at h_mono
+      have hm_nonneg : 0 ≤ μ.real M₂ := by unfold Measure.real; exact ENNReal.toReal_nonneg
+      nlinarith [p.hr, p.kappa_pos, h_bell₁_ge, h_bell₂, h_sub_id, h_int_diff_le,
+        mul_le_mul_of_nonneg_left hW_diff_gt.le hm_nonneg]
+  have hSym_M : IsSymmetricSet (matchingSet f W ∩ (D ×ˢ D)) := by
+    intro x y ⟨hM, hxD, hyD⟩
+    refine ⟨?_, hyD, hxD⟩
+    change 0 ≤ surplus f W y x
+    have : surplus f W y x = surplus f W x y := by
+      simp only [surplus, hf_sym y hyD x hxD]; ring
+    rw [this]; exact hM
+  have h_nam_aux : AntitoneOn b D ∧ IsAntiLatticeNAMOn (matchingSet f W ∩ (D ×ˢ D)) D D := by
+    refine symmetric_convex_antitone_lower_implies_namOn hSym_M ?_
+      (fun x hx => (hIcc x hx).2.1) (fun x hx => (hIcc x hx).2.2.1)
+      (fun x hx => (hIcc x hx).2.2.2) ha_ant
+    intro x hx
+    have h_eq : matchingSection (matchingSet f W ∩ (D ×ˢ D)) x ∩ D =
+        matchingSection (matchingSet f W) x ∩ D := by
+      ext y; simp [matchingSection, hx]
+    rw [h_eq]; exact (hIcc x hx).1
+  have hNAM : IsAntiLatticeNAMOn (matchingSet f W) D D := by
+    intro x₁ x₂ hx₁ hx₂ hx₁₂ y₁ y₂ hy₁ hy₂ hy₁₂ h11 h22
+    have h_res := h_nam_aux.2 hx₁ hx₂ hx₁₂ hy₁ hy₂ hy₁₂ ⟨h11, hx₁, hy₁⟩ ⟨h22, hx₂, hy₂⟩
+    exact ⟨h_res.1.1, h_res.2.1⟩
+  exact ⟨hConv, hNAM, ha_ant, h_nam_aux.1, fun x hx => ⟨(hIcc x hx).1, (hIcc x hx).2.1⟩⟩
+
+/-!
+## 7. Concrete Smooth Witnesses Connecting Existence, Theorem 1, and Theorem 2
+
+We provide explicit smooth instances that simultaneously satisfy:
+- `BellmanEqOn` via `bellman_value_exists_unique` (or exact closed-form `SteadyStateEquilibriumOn`),
+- the Bellman envelope derivative `bellman_hasDerivAt_rho`,
+- Theorem 1 quasiconcavity (`surplus_quasiconcave_of_logSupermodular`,
+  `surplus_quasiconcave_of_strict_logSupermodular`, `surplus_quasiconcave_of_logSubmodular`),
+- Theorem 2 sorting (`pam_of_logSupermodular` and `nam_of_logSubmodular`).
+-/
+
+/-- **Smooth PAM Bellman witness (`f x y = exp (x * y)` on `[1, 2]`).**
+Combines contraction existence (`bellman_value_exists_unique`), the Bellman envelope
+derivative (`bellman_hasDerivAt_rho`), strict quasiconcavity (`surplus_quasiconcave_of_strict_logSupermodular`),
+and Theorem 2 PAM sorting (`pam_of_logSupermodular`). -/
+theorem smooth_pam_bellman_witness :
+    let p : SearchParams := ⟨2000, 1, 1, by norm_num, by norm_num, by norm_num⟩
+    let lo : ℝ := 1
+    let hi : ℝ := 2
+    let D : Set ℝ := Set.Icc lo hi
+    let I : Set ℝ := Set.Ioo lo hi
+    let f : ℝ → ℝ → ℝ := fun x y => Real.exp (x * y)
+    let f_1 : ℝ → ℝ → ℝ := fun x y => y * Real.exp (x * y)
+    ∃ W : ℝ → ℝ,
+      ContinuousOn W D ∧
+      BellmanEqOn p f volume D W ∧
+      (∀ x ∈ I, HasDerivAt W
+        ((rho p * ∫ y in matchingSection (matchingSet f W) x ∩ D, f_1 x y ∂volume) /
+          (2 * p.r + rho p * (volume (matchingSection (matchingSet f W) x ∩ D)).toReal)) x) ∧
+      (∀ x ∈ I,
+        (∀ c : ℝ, {y ∈ D | c ≤ surplus f W x y}.OrdConnected) ∧
+        (∀ y₁ ∈ D, ∀ y₂ ∈ D, ∀ y ∈ Set.Icc y₁ y₂,
+          min (surplus f W x y₁) (surplus f W x y₂) ≤ surplus f W x y) ∧
+        (∀ y₀ ∈ I, f_1 y₀ x - bellmanDerivExpr p f f_1 volume W lo hi y₀ = 0 →
+          ∀ y ∈ D, y ≠ y₀ → surplus f W x y < surplus f W x y₀)) ∧
+      HasConvexSectionsOn (matchingSet f W) D D ∧
+      HasDiagonalOn (matchingSet f W) D ∧
+      IsLatticePAMOn (matchingSet f W) D D ∧
+      MonotoneOn (fun x => sInf (matchingSection (matchingSet f W) x ∩ D)) D ∧
+      MonotoneOn (fun x => sSup (matchingSection (matchingSet f W) x ∩ D)) D := by
+  let p : SearchParams := ⟨2000, 1, 1, by norm_num, by norm_num, by norm_num⟩
+  let lo : ℝ := 1
+  let hi : ℝ := 2
+  have hlo : lo ≤ hi := by norm_num
+  let D : Set ℝ := Set.Icc lo hi
+  let I : Set ℝ := Set.Ioo lo hi
+  let f : ℝ → ℝ → ℝ := fun x y => Real.exp (x * y)
+  let f_1 : ℝ → ℝ → ℝ := fun x y => y * Real.exp (x * y)
+  let f_12 : ℝ → ℝ → ℝ := fun x y => (1 + x * y) * Real.exp (x * y)
+  have hf_cont : ContinuousOn (Function.uncurry f) (D ×ˢ D) :=
+    (Real.continuous_exp.comp (continuous_fst.mul continuous_snd)).continuousOn
+  have hf1_cont : ContinuousOn (Function.uncurry f_1) (D ×ˢ D) :=
+    (continuous_snd.mul (Real.continuous_exp.comp (continuous_fst.mul continuous_snd))).continuousOn
+  have hf12_cont : ContinuousOn (Function.uncurry f_12) (D ×ˢ D) :=
+    ((continuous_const.add (continuous_fst.mul continuous_snd)).mul
+      (Real.continuous_exp.comp (continuous_fst.mul continuous_snd))).continuousOn
+  obtain ⟨hW_cont, _, hW_bell, _⟩ := bellman_value_exists_unique p volume hlo hf_cont
+  let W := bellmanValue p volume hlo hf_cont
+  have hf_sym : ∀ x ∈ D, ∀ y ∈ D, f x y = f y x := fun x _ y _ => by
+    simp only [f, mul_comm]
+  have hf_pos : ∀ x ∈ D, ∀ y ∈ D, 0 < f x y := fun x _ y _ => Real.exp_pos _
+  have hf_deriv : ∀ t ∈ I, ∀ y ∈ D, HasDerivAt (fun s => f s y) (f_1 t y) t := by
+    intro t _ y _
+    simpa [f, f_1, mul_comm, one_mul] using ((hasDerivAt_id t).mul_const y).exp
+  have hf1_deriv : ∀ t ∈ I, ∀ u ∈ I, HasDerivAt (fun y => f_1 u y) (f_12 u t) t := by
+    intro t _ u _
+    have hd := (hasDerivAt_id t).mul (((hasDerivAt_const t u).mul (hasDerivAt_id t)).exp)
+    convert hd using 1
+    · ext y; simp [f_1]
+    · simp [f_12]; ring
+  have hf1_pos : ∀ u ∈ I, ∀ t ∈ I, 0 < f_1 u t := fun u _ t ht =>
+    mul_pos (by linarith [ht.1]) (Real.exp_pos _)
+  have hf12_pos : ∀ u ∈ I, ∀ t ∈ I, 0 < f_12 u t := fun u hu t ht =>
+    mul_pos (by nlinarith [hu.1, ht.1]) (Real.exp_pos _)
+  have hf_lspm : LogSupermodularOn f I I := by
+    refine ⟨fun x _ y _ => (Real.exp_pos _).le, ?_⟩
+    intro x₁ x₂ _ _ hx y₁ y₂ _ _ hy
+    dsimp [f]
+    rw [← Real.exp_add, ← Real.exp_add, Real.exp_le_exp]
+    nlinarith
+  have hf1_lspm : LogSupermodularOn f_1 I I := by
+    refine ⟨fun x hx y hy => (hf1_pos x hx y hy).le, ?_⟩
+    intro x₁ x₂ hx₁ hx₂ hx y₁ y₂ hy₁ hy₂ hy
+    dsimp [f_1]
+    have h_mul : f x₁ y₂ * f x₂ y₁ ≤ f x₁ y₁ * f x₂ y₂ :=
+      hf_lspm.2 hx₁ hx₂ hx hy₁ hy₂ hy
+    have h_pos_y : 0 ≤ y₁ * y₂ := mul_nonneg (by linarith [hy₁.1]) (by linarith [hy₂.1])
+    have h1 := mul_le_mul_of_nonneg_left h_mul h_pos_y
+    linarith
+  have hf12_lspm : LogSupermodularOn f_12 I I := by
+    have hg_lspm : LogSupermodularOn (fun x y => 1 + x * y) I I := by
+      refine ⟨fun x hx y hy => by nlinarith [hx.1, hy.1], ?_⟩
+      intro x₁ x₂ _ _ hx y₁ y₂ _ _ hy
+      nlinarith
+    exact hg_lspm.mul hf_lspm
+  have h_half : (1 / 2 : ℝ) ≤ (Real.exp (1 / 2 : ℝ))⁻¹ := by
+    rw [← Real.exp_neg]
+    linarith [Real.add_one_le_exp (-(1 / 2 : ℝ))]
+  have h_exp_half : Real.exp (1 / 2 : ℝ) ≤ 2 := by
+    have hp := Real.exp_pos (1 / 2 : ℝ)
+    have h_mul := mul_le_mul_of_nonneg_left h_half hp.le
+    rw [mul_inv_cancel₀ hp.ne'] at h_mul
+    linarith
+  have h_exp_4 : Real.exp 4 ≤ 256 := by
+    have h4 : (4 : ℝ) = ((8 : ℕ) : ℝ) * (1 / 2) := by norm_num
+    rw [h4, Real.exp_nat_mul]
+    exact (pow_le_pow_left₀ (Real.exp_pos _).le h_exp_half 8).trans (by norm_num)
+  have h_coeff : bellmanContractionCoeff p volume D ≤ 1 / 8000000 := by
+    unfold bellmanContractionCoeff SearchParams.kappa D
+    dsimp [p, lo, hi]
+    rw [Real.volume_real_Icc]
+    norm_num
+  have hW_lt : ∀ x ∈ D, W x < 1 / 4 := fun x hx => by
+    have h_le : W x ≤ bellmanContractionCoeff p volume D * 256 :=
+      bellmanValue_le_bound (p := p) (μ := volume) (M_f := 256) hlo hf_cont (by norm_num)
+        (fun u hu v hv => (Real.exp_le_exp.2 (by nlinarith [hu.1, hu.2, hv.1, hv.2])).trans h_exp_4) hx
+    have : bellmanContractionCoeff p volume D * 256 ≤ (1 / 8000000) * 256 :=
+      mul_le_mul_of_nonneg_right h_coeff (by norm_num)
+    linarith
+  have hS_pos : ∀ x ∈ D, ∀ y ∈ D, 0 < surplus f W x y := fun x hx y hy => by
+    have hf_ge : 1 ≤ f x y := Real.one_le_exp (by nlinarith [hx.1, hy.1])
+    change 0 < f x y - W x - W y
+    linarith [hW_lt x hx, hW_lt y hy]
+  have hzero : ∀ u ∈ I, volume {z ∈ D | surplus f W u z = 0} = 0 := fun u hu => by
+    have h_emp : {z ∈ D | surplus f W u z = 0} = ∅ := by
+      ext z; simp only [Set.mem_ofPred_eq, Set.mem_empty_iff_false, iff_false, not_and]
+      intro hzD
+      exact (hS_pos u (Set.Ioo_subset_Icc_self hu) z hzD).ne'
+    rw [h_emp, measure_empty]
+  have h_no_zero_stat : ∀ x ∈ I, ∀ y₀ ∈ I,
+      f_1 y₀ x - bellmanDerivExpr p f f_1 volume W lo hi y₀ = 0 →
+        ∀ z ∈ D, surplus f W y₀ z ≠ 0 := fun _ _ y₀ hy₀ _ z hz =>
+    (hS_pos y₀ (Set.Ioo_subset_Icc_self hy₀) z hz).ne'
+  have h_env : ∀ x ∈ I, HasDerivAt W
+      ((rho p * ∫ y in matchingSection (matchingSet f W) x ∩ D, f_1 x y ∂volume) /
+        (2 * p.r + rho p * (volume (matchingSection (matchingSet f W) x ∩ D)).toReal)) x :=
+    fun x hx => bellman_hasDerivAt_rho hf_cont hf1_cont hf_deriv hW_cont hW_bell hx (hzero x hx)
+  have h_strict_qc : ∀ x ∈ I,
+      (∀ c : ℝ, {y ∈ D | c ≤ surplus f W x y}.OrdConnected) ∧
+      (∀ y₁ ∈ D, ∀ y₂ ∈ D, ∀ y ∈ Set.Icc y₁ y₂,
+        min (surplus f W x y₁) (surplus f W x y₂) ≤ surplus f W x y) ∧
+      (∀ y₀ ∈ I, f_1 y₀ x - bellmanDerivExpr p f f_1 volume W lo hi y₀ = 0 →
+        ∀ y ∈ D, y ≠ y₀ → surplus f W x y < surplus f W x y₀) := by
+    intro x hx
+    refine surplus_quasiconcave_of_strict_logSupermodular hx hf_sym hf_cont hf1_cont hf12_cont
+      hf_deriv hf1_deriv hf1_pos hf12_pos hf12_lspm ?_ hW_cont hW_bell hzero (h_no_zero_stat x hx)
+    intro u₁ hu₁ u₂ hu₂ hu₁₂
+    have hx_pos : 0 < x := by linarith [hx.1]
+    have h_rw : ∀ u, f_12 u x / f_1 u x = (1 + u * x) / x := fun u => by
+      dsimp [f_12, f_1]
+      field_simp [hx_pos.ne', (Real.exp_pos (u * x)).ne']
+    dsimp only
+    rw [h_rw u₁, h_rw u₂]
+    exact div_lt_div_of_pos_right (by nlinarith [hx_pos]) hx_pos
+  have hPAM := pam_of_logSupermodular hlo hf_sym hf_pos hf_cont hf1_cont hf12_cont
+    hf_deriv hf1_deriv hf1_pos hf12_pos hf_lspm hf1_lspm hf12_lspm hW_cont hW_bell hzero
+  exact ⟨W, hW_cont, hW_bell, h_env, h_strict_qc,
+    hPAM.1, hPAM.2.1, hPAM.2.2.1, hPAM.2.2.2.1, hPAM.2.2.2.2.1⟩
+
+/-- **Smooth PAM full steady-state equilibrium witness (`f x y = x * y` on `[1, 2]`).**
+Provides an explicit coupled steady state (`SteadyStateEquilibriumOn`) matching the
+contraction fixed point (`bellmanValue`), Bellman envelope derivative (`bellman_hasDerivAt_rho`),
+Theorem 1 quasiconcavity, and Theorem 2 PAM sorting. -/
+theorem smooth_pam_steady_state_witness :
+    let p : SearchParams := ⟨1, 2, 4, by norm_num, by norm_num, by norm_num⟩
+    let lo : ℝ := 1
+    let hi : ℝ := 2
+    let D : Set ℝ := Set.Icc lo hi
+    let f : ℝ → ℝ → ℝ := fun x y => x * y
+    let ℓ : ℝ → ℝ := fun _ => 3 / 2
+    let u : ℝ → ℝ := fun _ => 1
+    let W : ℝ → ℝ := fun x => x / 4 - 3 / 56
+    let μ := (volume.restrict D).withDensity (fun y => ENNReal.ofReal (u y))
+    have hμ_fin : IsFiniteMeasure (μ.restrict D) := by
+      dsimp [μ, u]
+      rw [ENNReal.ofReal_one]
+      change IsFiniteMeasure (((volume.restrict D).withDensity 1).restrict D)
+      rw [withDensity_one,
+        Measure.restrict_restrict (measurableSet_Icc : MeasurableSet D), Set.inter_self]
+      infer_instance
+    SteadyStateEquilibriumOn p f volume ℓ D W u ∧
+      (∀ x ∈ D, W x = @bellmanValue p μ lo hi (by norm_num : lo ≤ hi) hμ_fin f
+        ((continuous_fst.mul continuous_snd).continuousOn) x) ∧
+      (∀ x ∈ Set.Ioo lo hi, HasDerivAt W (1 / 4) x) ∧
+      HasConvexSectionsOn (matchingSet f W) D D ∧
+      HasDiagonalOn (matchingSet f W) D ∧
+      IsLatticePAMOn (matchingSet f W) D D ∧
+      MonotoneOn (fun x => sInf (matchingSection (matchingSet f W) x ∩ D)) D ∧
+      MonotoneOn (fun x => sSup (matchingSection (matchingSet f W) x ∩ D)) D := by
+  let p : SearchParams := ⟨1, 2, 4, by norm_num, by norm_num, by norm_num⟩
+  let lo : ℝ := 1
+  let hi : ℝ := 2
+  have hlo : lo ≤ hi := by norm_num
+  let D : Set ℝ := Set.Icc lo hi
+  let I : Set ℝ := Set.Ioo lo hi
+  let f : ℝ → ℝ → ℝ := fun x y => x * y
+  let f_1 : ℝ → ℝ → ℝ := fun _ y => y
+  let f_12 : ℝ → ℝ → ℝ := fun _ _ => 1
+  let ℓ : ℝ → ℝ := fun _ => 3 / 2
+  let u : ℝ → ℝ := fun _ => 1
+  let W : ℝ → ℝ := fun x => x / 4 - 3 / 56
+  let μ := (volume.restrict D).withDensity (fun y => ENNReal.ofReal (u y))
+  have hf_cont : ContinuousOn (Function.uncurry f) (D ×ˢ D) :=
+    (continuous_fst.mul continuous_snd).continuousOn
+  have hf1_cont : ContinuousOn (Function.uncurry f_1) (D ×ˢ D) :=
+    continuous_snd.continuousOn
+  have hf12_cont : ContinuousOn (Function.uncurry f_12) (D ×ˢ D) :=
+    continuous_const.continuousOn
+  have hW_full_cont : Continuous W :=
+    (continuous_id.div_const 4).sub continuous_const
+  have hW_cont : ContinuousOn W D := hW_full_cont.continuousOn
+  have hμ_eq : μ = volume.restrict D := by
+    dsimp [μ, u]
+    rw [ENNReal.ofReal_one]
+    exact withDensity_one
+  have h_fin : IsFiniteMeasure (μ.restrict D) := by
+    rw [hμ_eq, Measure.restrict_restrict (measurableSet_Icc : MeasurableSet D), Set.inter_self]
+    infer_instance
+  have hS_pos : ∀ x ∈ D, ∀ y ∈ D, 0 < surplus f W x y := fun x hx y hy => by
+    change 0 < x * y - (x / 4 - 3 / 56) - (y / 4 - 3 / 56)
+    have h_eq : x * y - (x / 4 - 3 / 56) - (y / 4 - 3 / 56) =
+        (x - 1 / 4) * (y - 1 / 4) + 5 / 112 := by ring
+    rw [h_eq]
+    nlinarith [hx.1, hy.1]
+  have hM_eq : ∀ x ∈ D, matchingSection (matchingSet f W) x ∩ D = D := by
+    intro x hx
+    ext y
+    exact ⟨fun hy => hy.2, fun hy => ⟨(hS_pos x hx y hy).le, hy⟩⟩
+  have h_int_const1 : ∫ _ in D, (1 : ℝ) ∂volume = 1 := by
+    rw [setIntegral_const, smul_eq_mul, Real.volume_real_Icc]
+    norm_num [lo, hi]
+  have h_int_y : ∫ y in D, y ∂volume = 3 / 2 := by
+    rw [setIntegral_congr_set Ioc_ae_eq_Icc.symm,
+      ← intervalIntegral.integral_of_le (by norm_num : lo ≤ hi)]
+    have h_ftc := intervalIntegral.integral_eq_sub_of_hasDerivAt
+      (fun t _ => by simpa using (hasDerivAt_id t).pow 2 |>.div_const 2)
+      (continuous_id.intervalIntegrable lo hi)
+    dsimp at h_ftc
+    rw [h_ftc]
+    norm_num [lo, hi]
+  have h_set_eq_vol : ∀ (g : ℝ → ℝ), ∫ y in D, g y ∂μ = ∫ y in D, g y ∂volume := by
+    intro g
+    rw [hμ_eq, Measure.restrict_restrict (measurableSet_Icc : MeasurableSet D), Set.inter_self]
+  have hBell : BellmanEqOn p f μ D W := by
+    intro x hx
+    rw [hM_eq x hx, h_set_eq_vol]
+    have h_rw2 : (fun y => surplus f W x y) =
+        fun y => (x - 1 / 4) * y + (3 / 28 - x / 4) := by
+      ext y; simp only [surplus, f, W]; ring
+    rw [h_rw2]
+    have h1 : IntegrableOn (fun y => (x - 1 / 4) * y) D volume :=
+      continuousOn_Icc_integrableOn (continuousOn_const.mul continuousOn_id)
+    have h2 : IntegrableOn (fun _ : ℝ => 3 / 28 - x / 4) D volume :=
+      integrableOn_const (C := 3 / 28 - x / 4) (hs := measure_Icc_lt_top.ne)
+    rw [integral_add h1 h2, integral_const_mul, h_int_y, setIntegral_const, smul_eq_mul,
+      Real.volume_real_Icc]
+    norm_num [p, SearchParams.kappa, W, lo, hi]
+    ring
+  have hFlow : FlowBalanceEqOn p volume ℓ (matchingSet f W) D u := by
+    intro x hx
+    rw [hM_eq x hx]
+    change 1 = p.δ * (3 / 2) / (p.δ + p.α * ∫ _ in D, (1 : ℝ) ∂volume)
+    rw [h_int_const1]
+    norm_num [p]
+  have hEq : SteadyStateEquilibriumOn p f volume ℓ D W u :=
+    ⟨fun _ _ => by norm_num [u], hBell, hFlow⟩
+  have h_uniq : ∀ x ∈ D, W x = bellmanValue p μ hlo hf_cont x := by
+    obtain ⟨_, _, _, h_eq_uniq⟩ := bellman_value_exists_unique p μ hlo hf_cont
+    exact h_eq_uniq W hW_full_cont.measurable
+      ⟨2 / 4 - 3 / 56, by
+        rintro _ ⟨y, hy, rfl⟩
+        dsimp only
+        rw [abs_of_nonneg (by dsimp [W]; linarith [hy.1])]
+        dsimp [W]; linarith [hy.2]⟩
+      hBell
+  have h_deriv_W : ∀ x ∈ I, HasDerivAt W (1 / 4) x := by
+    intro x _
+    have hd := ((hasDerivAt_id x).div_const 4).sub_const (3 / 56 : ℝ)
+    convert hd using 1
+    ext t; simp [W]
+  have hf_sym : ∀ x ∈ D, ∀ y ∈ D, f x y = f y x := fun x _ y _ => mul_comm x y
+  have hf_pos : ∀ x ∈ D, ∀ y ∈ D, 0 < f x y := fun x hx y hy =>
+    mul_pos (by linarith [hx.1]) (by linarith [hy.1])
+  have hf_deriv : ∀ t ∈ I, ∀ y ∈ D, HasDerivAt (fun s => f s y) (f_1 t y) t := fun t _ y _ => by
+    simpa [f, f_1] using (hasDerivAt_id t).mul_const y
+  have hf1_deriv : ∀ t ∈ I, ∀ u ∈ I, HasDerivAt (fun y => f_1 u y) (f_12 u t) t := fun t _ _ _ =>
+    hasDerivAt_id t
+  have hf1_pos : ∀ u ∈ I, ∀ t ∈ I, 0 < f_1 u t := fun _ _ t ht => by linarith [ht.1]
+  have hf12_pos : ∀ u ∈ I, ∀ t ∈ I, 0 < f_12 u t := fun _ _ _ _ => by norm_num [f_12]
+  have hf_lspm : LogSupermodularOn f I I :=
+    ⟨fun x hx y hy => (hf_pos x (Set.Ioo_subset_Icc_self hx) y (Set.Ioo_subset_Icc_self hy)).le,
+      fun x₁ x₂ _ _ _ y₁ y₂ _ _ _ => by dsimp [f]; nlinarith⟩
+  have hf1_lspm : LogSupermodularOn f_1 I I :=
+    ⟨fun u hu t ht => (hf1_pos u hu t ht).le,
+      fun _ _ _ _ _ y₁ y₂ _ _ _ => by dsimp [f_1]; nlinarith⟩
+  have hf12_lspm : LogSupermodularOn f_12 I I :=
+    ⟨fun _ _ _ _ => by norm_num [f_12], fun _ _ _ _ _ _ _ _ _ _ => by norm_num [f_12]⟩
+  have hzero : ∀ u₀ ∈ I, μ {z ∈ D | surplus f W u₀ z = 0} = 0 := fun u₀ hu₀ => by
+    have h_emp : {z ∈ D | surplus f W u₀ z = 0} = ∅ := by
+      ext z; simp only [Set.mem_ofPred_eq, Set.mem_empty_iff_false, iff_false, not_and]
+      intro hzD
+      exact (hS_pos u₀ (Set.Ioo_subset_Icc_self hu₀) z hzD).ne'
+    rw [h_emp, measure_empty]
+  have hPAM := pam_of_logSupermodular hlo hf_sym hf_pos hf_cont hf1_cont hf12_cont
+    hf_deriv hf1_deriv hf1_pos hf12_pos hf_lspm hf1_lspm hf12_lspm hW_cont hBell hzero
+  exact ⟨hEq, h_uniq, h_deriv_W, hPAM.1, hPAM.2.1, hPAM.2.2.1, hPAM.2.2.2.1, hPAM.2.2.2.2.1⟩
+
+/-- **Smooth NAM Bellman witness (`f x y = 10 + 4 * x + 4 * y - x * y` on `[1, 2]`).**
+Combines contraction existence (`bellman_value_exists_unique`), the Bellman envelope
+derivative (`bellman_hasDerivAt_rho`), quasiconcavity (`surplus_quasiconcave_of_logSubmodular`),
+and Theorem 2 NAM sorting (`nam_of_logSubmodular`). -/
+theorem smooth_nam_bellman_witness :
+    let p : SearchParams := ⟨10, 1, 1, by norm_num, by norm_num, by norm_num⟩
+    let lo : ℝ := 1
+    let hi : ℝ := 2
+    let D : Set ℝ := Set.Icc lo hi
+    let I : Set ℝ := Set.Ioo lo hi
+    let f : ℝ → ℝ → ℝ := fun x y => 10 + 4 * x + 4 * y - x * y
+    let f_1 : ℝ → ℝ → ℝ := fun _ y => 4 - y
+    ∃ W : ℝ → ℝ,
+      ContinuousOn W D ∧
+      BellmanEqOn p f volume D W ∧
+      (∀ x ∈ I, HasDerivAt W
+        ((rho p * ∫ y in matchingSection (matchingSet f W) x ∩ D, f_1 x y ∂volume) /
+          (2 * p.r + rho p * (volume (matchingSection (matchingSet f W) x ∩ D)).toReal)) x) ∧
+      (∀ x ∈ D, ∀ y₁ ∈ D, ∀ y₂ ∈ D, ∀ y ∈ Set.Icc y₁ y₂,
+        min (surplus f W x y₁) (surplus f W x y₂) ≤ surplus f W x y) ∧
+      HasConvexSectionsOn (matchingSet f W) D D ∧
+      IsAntiLatticeNAMOn (matchingSet f W) D D ∧
+      AntitoneOn (fun x => sInf (matchingSection (matchingSet f W) x ∩ D)) D ∧
+      AntitoneOn (fun x => sSup (matchingSection (matchingSet f W) x ∩ D)) D := by
+  let p : SearchParams := ⟨10, 1, 1, by norm_num, by norm_num, by norm_num⟩
+  let lo : ℝ := 1
+  let hi : ℝ := 2
+  have hlo : lo ≤ hi := by norm_num
+  let D : Set ℝ := Set.Icc lo hi
+  let I : Set ℝ := Set.Ioo lo hi
+  let f : ℝ → ℝ → ℝ := fun x y => 10 + 4 * x + 4 * y - x * y
+  let f_1 : ℝ → ℝ → ℝ := fun _ y => 4 - y
+  let f_12 : ℝ → ℝ → ℝ := fun _ _ => -1
+  have hf_cont : ContinuousOn (Function.uncurry f) (D ×ˢ D) :=
+    (((continuous_const.add (continuous_const.mul continuous_fst)).add
+      (continuous_const.mul continuous_snd)).sub
+      (continuous_fst.mul continuous_snd)).continuousOn
+  have hf1_cont : ContinuousOn (Function.uncurry f_1) (D ×ˢ D) :=
+    (continuous_const.sub continuous_snd).continuousOn
+  have hf12_cont : ContinuousOn (Function.uncurry f_12) (D ×ˢ D) :=
+    continuous_const.continuousOn
+  obtain ⟨hW_cont, _, hW_bell, _⟩ := bellman_value_exists_unique p volume hlo hf_cont
+  let W := bellmanValue p volume hlo hf_cont
+  have hf_sym : ∀ x ∈ D, ∀ y ∈ D, f x y = f y x := fun x _ y _ => by
+    dsimp [f]; ring
+  have hf_pos : ∀ x ∈ D, ∀ y ∈ D, 0 < f x y := fun x hx y hy => by
+    dsimp [f]; nlinarith [hx.1, hx.2, hy.1, hy.2]
+  have hf_deriv : ∀ t ∈ I, ∀ y ∈ D, HasDerivAt (fun s => f s y) (f_1 t y) t := by
+    intro t _ y _
+    have hd := (((hasDerivAt_const t (10 : ℝ)).add ((hasDerivAt_id t).const_mul 4)).add
+      (hasDerivAt_const t (4 * y))).sub ((hasDerivAt_id t).mul_const y)
+    convert hd using 1
+    · ext s; simp [f]
+    · simp [f_1]
+  have hf1_deriv : ∀ t ∈ I, ∀ u ∈ I, HasDerivAt (fun y => f_1 u y) (f_12 u t) t := by
+    intro t _ _ _
+    have hd := (hasDerivAt_const t (4 : ℝ)).sub (hasDerivAt_id t)
+    convert hd using 1
+    · ext y; simp [f_1]
+    · simp [f_12]
+  have hf1_pos : ∀ u ∈ I, ∀ t ∈ I, 0 < f_1 u t := fun _ _ t ht => by
+    dsimp [f_1]; linarith [ht.2]
+  have hf12_neg : ∀ u ∈ I, ∀ t ∈ I, f_12 u t < 0 := fun _ _ _ _ => by norm_num [f_12]
+  have hf1_lsub : LogSubmodularOn f_1 I I := by
+    refine ⟨fun u hu t ht => (hf1_pos u hu t ht).le, ?_⟩
+    intro _ _ _ _ _ y₁ y₂ _ _ _
+    dsimp [f_1]; nlinarith
+  have hf12_lsub : LogSubmodularOn (fun u t => - f_12 u t) I I := by
+    refine ⟨fun _ _ _ _ => by norm_num [f_12], ?_⟩
+    intro _ _ _ _ _ _ _ _ _ _
+    norm_num [f_12]
+  have h_coeff : bellmanContractionCoeff p volume D ≤ 1 / 200 := by
+    unfold bellmanContractionCoeff SearchParams.kappa D
+    dsimp [p, lo, hi]
+    rw [Real.volume_real_Icc]
+    norm_num
+  have hW_lt : ∀ x ∈ D, W x < 1 := fun x hx => by
+    have h_le : W x ≤ bellmanContractionCoeff p volume D * 25 :=
+      bellmanValue_le_bound (p := p) (μ := volume) (M_f := 25) hlo hf_cont (by norm_num)
+        (fun u hu v hv => by dsimp [f]; nlinarith [hu.1, hu.2, hv.1, hv.2]) hx
+    have : bellmanContractionCoeff p volume D * 25 ≤ (1 / 200) * 25 :=
+      mul_le_mul_of_nonneg_right h_coeff (by norm_num)
+    linarith
+  have hS_pos : ∀ x ∈ D, ∀ y ∈ D, 0 < surplus f W x y := fun x hx y hy => by
+    have hf_ge : 16 ≤ f x y := by dsimp [f]; nlinarith [hx.1, hx.2, hy.1, hy.2]
+    change 0 < f x y - W x - W y
+    linarith [hW_lt x hx, hW_lt y hy]
+  have hzero : ∀ u ∈ I, volume {z ∈ D | surplus f W u z = 0} = 0 := fun u hu => by
+    have h_emp : {z ∈ D | surplus f W u z = 0} = ∅ := by
+      ext z; simp only [Set.mem_ofPred_eq, Set.mem_empty_iff_false, iff_false, not_and]
+      intro hzD
+      exact (hS_pos u (Set.Ioo_subset_Icc_self hu) z hzD).ne'
+    rw [h_emp, measure_empty]
+  have h_env : ∀ x ∈ I, HasDerivAt W
+      ((rho p * ∫ y in matchingSection (matchingSet f W) x ∩ D, f_1 x y ∂volume) /
+        (2 * p.r + rho p * (volume (matchingSection (matchingSet f W) x ∩ D)).toReal)) x :=
+    fun x hx => bellman_hasDerivAt_rho hf_cont hf1_cont hf_deriv hW_cont hW_bell hx (hzero x hx)
+  have h_qc := surplus_quasiconcave_of_logSubmodular hlo hf_sym hf_cont hf1_cont hf12_cont
+    hf_deriv hf1_deriv hf1_pos hf12_neg hf1_lsub hf12_lsub hW_cont hW_bell hzero
+  have hNAM := nam_of_logSubmodular hlo hf_sym hf_pos hf_cont hf1_cont hf12_cont
+    hf_deriv hf1_deriv hf1_pos hf12_neg hf1_lsub hf12_lsub hW_cont hW_bell hzero
+  exact ⟨W, hW_cont, hW_bell, h_env, h_qc, hNAM.1, hNAM.2.1, hNAM.2.2.1, hNAM.2.2.2.1⟩
 
 end ShimerSmithAssortativeSearch
+

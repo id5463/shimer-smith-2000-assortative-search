@@ -1,27 +1,51 @@
 #!/usr/bin/env bash
-# Verifies: no sorry/admit/axiom words, clean build, axioms limited to propext/Classical.choice/Quot.sound.
 set -euo pipefail
+
 export PATH="$HOME/.elan/bin:$PATH"
 here="$(dirname "$(readlink -f "$0")")"
-cd "$here"
-if grep -rnwE 'sorry|admit|axiom' --include=*.lean ShimerSmithAssortativeSearch ShimerSmithAssortativeSearch.lean; then
-  echo "FAIL: forbidden word found"; exit 1
+
+if grep -rnwE 'sorry|admit|axiom|unsafe' --include='*.lean' "$here/ShimerSmithAssortativeSearch" "$here/ShimerSmithAssortativeSearch.lean"; then
+  echo "ERROR: Forbidden token (sorry, admit, axiom, unsafe) found in Lean sources." >&2
+  exit 1
 fi
-flock /tmp/lean-build.lock lake build
-mods=$(ls ShimerSmithAssortativeSearch/*.lean | sed 's#/#.#g; s#\.lean$##')
-tmp="$(mktemp --suffix=.lean)"
-trap 'rm -f "$tmp" "$tmp.out"' EXIT
-{ echo "import ShimerSmithAssortativeSearch"; echo "open Lean Elab Command in"
-  echo "elab \"#audit_all\" : command => do"
-  echo "  let env ← getEnv"
-  echo "  for (n, _) in env.constants.map₁.toList do"
-  echo "    if (\`ShimerSmithAssortativeSearch).isPrefixOf n then"
-  echo "      let (_, s) := (CollectAxioms.collect n).run env |>.run {}"
-  echo "      for a in s.axioms do"
-  echo "        unless a == \`propext || a == \`Classical.choice || a == \`Quot.sound do"
-  echo "          logError m!\"{n} uses {a}\""
-  echo "#audit_all"
-} > "$tmp"
-lake env lean "$tmp" > "$tmp.out" 2>&1 || true
-if [ -s "$tmp.out" ]; then cat "$tmp.out"; echo "FAIL: axiom audit"; exit 1; fi
-echo "OK: verify passed (no sorry/admit/axiom; axioms ⊆ {propext, Classical.choice, Quot.sound})"
+
+env -C "$here" lake build
+
+tmp="$(mktemp /tmp/audit_shimer_smith_XXXXXX.lean)"
+trap 'rm -f "$tmp"' EXIT
+
+cat > "$tmp" <<'EOF'
+import ShimerSmithAssortativeSearch
+import Lean
+
+open Lean Elab Command
+
+private def allowedAxioms : NameSet :=
+  NameSet.empty
+    |>.insert ``propext
+    |>.insert ``Classical.choice
+    |>.insert ``Quot.sound
+
+elab "#audit_all" : command => do
+  let env ← getEnv
+  let mut count : Nat := 0
+  let mut bad : Nat := 0
+  for (name, cinfo) in env.constants.map₁ do
+    if Name.isPrefixOf `ShimerSmithAssortativeSearch name then
+      count := count + 1
+      if cinfo.isUnsafe then
+        logError m!"Unsafe declaration: {name}"
+        bad := bad + 1
+      let axioms ← Lean.collectAxioms name
+      for ax in axioms do
+        if !allowedAxioms.contains ax then
+          logError m!"Declaration {name} uses disallowed axiom: {ax}"
+          bad := bad + 1
+  if count == 0 then
+    logError m!"No declarations found with prefix ShimerSmithAssortativeSearch"
+  logInfo m!"Audited {count} declarations under ShimerSmithAssortativeSearch ({bad} errors)."
+
+#audit_all
+EOF
+
+env -C "$here" lake env lean "$tmp"
